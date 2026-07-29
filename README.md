@@ -16,13 +16,28 @@
 
 ## 데이터
 
-한국어 `Korean Bible 1910`과 영어 `World English Bible Classic`의 USFM 원본을 변환한 정적 데이터를 사용합니다.
+USFM 원본을 변환한 정적 데이터를 사용합니다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 한국어 | Korean Bible 1910 |
+| 영어 | World English Bible Classic |
+| 범위 | 성경 66권 |
+| 공통 절 | 30,984개 |
 
 번역본마다 절 구분이 달라, 한국어와 영어 양쪽에 존재하는 공통 절을 이동 대상으로 사용합니다.
 
-## 실행
+## 검증
 
-저장소를 내려받은 뒤 [`index.html`](./index.html)을 브라우저에서 열면 됩니다.
+JavaScript 문법은 다음 명령으로 확인합니다.
+
+```powershell
+node --check app.js
+node --check bible-data.js
+node --check tools\convert-usfm.js
+```
+
+데이터 변경 시 번역본, 성경 권 수, 공통 절 수도 함께 확인합니다.
 
 ## 참고
 
