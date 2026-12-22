@@ -2,9 +2,9 @@
   읽는 자리: 지금 절은 늘 본문 영역 맨 위 같은 높이에서 시작한다(app.js의 READING_TOP).
   색: 순백과 순흑은 쓰지 않는다. 강조색은 책갈피의 붉은색 하나뿐이다.
 */
-/* 어두운 화면은 기기 설정을 따른다. 색만 바뀌고 크기와 자리는 같다. */
+/* 밝은 화면과 어두운 화면은 색만 다르고 크기와 자리는 같다. data-theme은 index.html에서 정한다. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   --paper: #fbfaf7;
   --ink: #211e1c;
@@ -23,17 +23,17 @@
   --side: clamp(16px, 4vw, 48px);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #1b1917;
-    --ink: #e8e3da;
-    --quiet: #aaa197;
-    --key: #332f2b;
-    --ribbon: #e5757a;
-    --main: #cfc8bc; /* 넓은 버튼이 눈부시지 않게 글자색보다 조금 어둡다 */
-    --backdrop: rgb(0 0 0 / 0.7);
-    --focus: #7fabff;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --paper: #1b1917;
+  --ink: #e8e3da;
+  --quiet: #aaa197;
+  --key: #332f2b;
+  --ribbon: #e5757a;
+  --main: #cfc8bc; /* 넓은 버튼이 눈부시지 않게 글자색보다 조금 어둡다 */
+  --backdrop: rgb(0 0 0 / 0.7);
+  --focus: #7fabff;
 }
 
 * {
@@ -435,6 +435,10 @@ button {
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 32px;
+}
+
+.languages + .languages {
+  margin-top: 16px;
 }
 
 .source {

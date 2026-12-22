@@ -8,6 +8,7 @@ const STORAGE_KEY = "bible-reader";
 const RECORDS_KEY = "bible-reader-records";
 const SCALES = [0.8, 1, 1.2, 1.45, 1.75];
 const DEFAULT_SCALE_INDEX = 1;
+const THEMES = { light: "밝은 화면", dark: "어두운 화면", auto: "기기 설정대로" };
 const READING_TOP = 12; // 지금 절이 놓이는 높이(px). 절이 바뀌어도 눈은 같은 자리를 본다.
 const OLD_TESTAMENT_BOOKS = 39;
 
@@ -16,7 +17,8 @@ const state = {
   bookId: "GEN",
   chapter: "1",
   verse: "1",
-  scaleIndex: DEFAULT_SCALE_INDEX
+  scaleIndex: DEFAULT_SCALE_INDEX,
+  theme: "auto"
 };
 
 const elements = {
@@ -188,6 +190,9 @@ function restoreState() {
   }
   if (SCALES[saved.scaleIndex]) {
     state.scaleIndex = saved.scaleIndex;
+  }
+  if (Object.hasOwn(THEMES, saved.theme)) {
+    state.theme = saved.theme;
   }
 }
 
@@ -571,6 +576,12 @@ function changeVersion(version) {
   renderPicker();
 }
 
+function changeTheme(theme) {
+  state.theme = theme;
+  applyTheme(theme);
+  refreshPicker();
+}
+
 function bookButton(book) {
   const button = choiceButton(bookName(book.id), book.id === state.bookId, () => {
     const chapters = chapterNumbers(book.id);
@@ -664,10 +675,18 @@ function renderBookStep() {
     )
   );
 
+  const themes = createElement("div", "languages");
+  themes.append(
+    ...Object.entries(THEMES).map(([theme, label]) =>
+      toggleButton(label, theme === state.theme, () => changeTheme(theme))
+    )
+  );
+
   elements.pickerBody.append(
     halves,
     bookList,
     languages,
+    themes,
     createElement("p", "source", `${bible.versions[state.version].label} (${bible.versions[state.version].source})`)
   );
 }
@@ -770,6 +789,7 @@ function bindEvents() {
   });
 
   window.addEventListener("pagehide", stopListening);
+  deviceDark.addEventListener("change", () => applyTheme(state.theme));
 
   // 다른 탭에서 책갈피나 읽은 장이 바뀌면 따라 바꾼다.
   window.addEventListener("storage", (event) => {
@@ -797,6 +817,7 @@ function bindEvents() {
 function init() {
   elements.listenButton.disabled = !canSpeak;
   restoreState();
+  applyTheme(state.theme);
   loadRecords();
   bindEvents();
   render();
