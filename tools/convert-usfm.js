@@ -145,6 +145,46 @@ function parseVersion(dirName) {
   );
 }
 
+// 개역한글판은 책 이름이 영어(띄어쓰기 없음)로 된 JSON 하나에 들어 있다.
+function parseKoreanVersion(dirName) {
+  const dir = path.join(root, dirName);
+  const source = JSON.parse(fs.readFileSync(path.join(dir, "bible_1961_krv.json"), "utf8"));
+  const psalmTitles = JSON.parse(fs.readFileSync(path.join(dir, "psalm-titles.json"), "utf8"));
+  const booksByName = new Map(source.map((entry) => [entry.book, entry]));
+
+  return Object.fromEntries(
+    canonicalBooks.map(([id, , enName]) => {
+      const book = booksByName.get(enName.replace(/ /g, "")) || (id === "SNG" && booksByName.get("SongofSolomon"));
+      if (!book) {
+        throw new Error(`Missing ${id} in ${dirName}`);
+      }
+
+      const chapters = {};
+      for (const { chapter, verses } of book.chapters) {
+        const entries = [];
+        for (const verse of verses) {
+          const text = verse.text.trim();
+          const previous = entries.at(-1);
+          // 두세 절을 묶어 번역한 곳은 원본에 같은 글이 되풀이된다. 한 번만 싣고 끝 절을 적는다.
+          if (previous && previous.text === text) {
+            previous.endNumber = String(verse.verse);
+          } else {
+            entries.push({ number: String(verse.verse), text });
+          }
+        }
+        chapters[chapter] = entries;
+      }
+
+      if (id === "PSA") {
+        for (const [chapter, title] of Object.entries(psalmTitles)) {
+          chapters[chapter][0].title = title;
+        }
+      }
+      return [id, chapters];
+    })
+  );
+}
+
 function countVerses(books) {
   return Object.values(books).reduce(
     (sum, chapters) => sum + Object.values(chapters).reduce((chapterSum, verses) => chapterSum + verses.length, 0),
@@ -153,21 +193,21 @@ function countVerses(books) {
 }
 
 const text = {
-  kor: parseVersion("kor_usfm"),
+  kor: parseKoreanVersion("kor_krv"),
   web: parseVersion("eng-web_usfm")
 };
 
 const data = {
   versions: {
     kor: {
-      label: "한국어 성경 1910",
+      label: "성경전서 개역한글판",
       language: "ko",
-      source: "eBible.org Public Domain"
+      source: "대한성서공회, 1961"
     },
     web: {
       label: "World English Bible Classic",
       language: "en",
-      source: "eBible.org Public Domain"
+      source: "eBible.org, Public Domain"
     }
   },
   books: canonicalBooks.map(([id, koName, enName]) => ({ id, koName, enName })),
