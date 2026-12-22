@@ -354,7 +354,7 @@ function speakCurrentVerse({ withReference }) {
   const utterance = new SpeechSynthesisUtterance(intro + text);
   utterance.lang = language;
   utterance.voice = preferredVoice(language);
-  utterance.rate = 0.9;
+  utterance.rate = 0.75;
 
   utterance.onboundary = (event) => {
     if (runId === speechRunId) {
