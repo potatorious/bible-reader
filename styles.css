@@ -1,0 +1,409 @@
+/*
+  읽는 자리: 지금 절은 늘 본문 영역 맨 위 같은 높이에서 시작한다(app.js의 READING_TOP).
+  색: 순백과 순흑은 쓰지 않는다. 강조색은 책갈피의 붉은색 하나뿐이다.
+*/
+:root {
+  --paper: #fbfaf7;
+  --ink: #211e1c;
+  --quiet: #625b55;
+  --key: #ece9e3;
+  --ribbon: #8e1b22;
+  --focus: #2f6fde;
+
+  --gothic: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --myeongjo: "Noto Serif KR", AppleMyungjo, Batang, serif;
+
+  --scale: 1;
+  --text: calc(clamp(30px, 3.4vw, 46px) * var(--scale));
+  --side: clamp(16px, 4vw, 48px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--gothic);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 4px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.reader:focus-visible {
+  outline-offset: -4px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* 버튼 */
+.key {
+  min-height: 64px;
+  padding: 6px 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--key);
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.key:active,
+.key-main,
+.key[aria-pressed="true"],
+.key[aria-current="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.key:disabled {
+  background: var(--key);
+  color: var(--ink);
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* 화면 짜임 */
+.app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.top,
+.controls {
+  width: 100%;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 16px var(--side);
+}
+
+.top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.where {
+  min-width: 0;
+  font-size: clamp(24px, 3vw, 30px);
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: left;
+  word-break: keep-all;
+}
+
+.where::after {
+  content: "";
+  display: inline-block;
+  width: 0.42em;
+  height: 0.42em;
+  margin-left: 0.5em;
+  border: solid var(--quiet);
+  border-width: 0 3px 3px 0;
+  transform: translateY(-0.2em) rotate(45deg);
+}
+
+.size {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.size .key {
+  width: 92px;
+  padding: 0;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
+
+.controls .key {
+  min-height: 80px;
+  padding: 0 8px;
+  font-size: clamp(22px, 2.4vw, 28px);
+}
+
+/* 본문 */
+.reader {
+  overflow-y: auto;
+  border-bottom: 2px solid transparent;
+}
+
+.reader.has-more {
+  border-color: var(--quiet);
+}
+
+.page {
+  max-width: calc(var(--text) * 21 + 96px);
+  margin: 0 auto;
+  /* 마지막 절도 맨 위까지 올라올 수 있는 여백 */
+  padding: 16px 16px 85vh;
+  font-family: var(--myeongjo);
+  font-size: var(--text);
+  font-weight: 600;
+  line-height: 1.7;
+  letter-spacing: -0.005em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.page[lang="en"] {
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.page h1 {
+  margin: 0.3em 0 0.5em calc(var(--text) * 2.1);
+  font-size: 1.5em;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.psalm-title {
+  margin: 0 0 0.5em calc(var(--text) * 2.1);
+  color: var(--quiet);
+  font-family: var(--gothic);
+  font-size: clamp(20px, 0.5em, 28px);
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.verse {
+  position: relative;
+  display: grid;
+  grid-template-columns: calc(var(--text) * 1.5) minmax(0, 1fr);
+  column-gap: calc(var(--text) * 0.6);
+  margin: 0;
+  padding: 0.22em 0;
+  cursor: pointer;
+}
+
+.verse-number {
+  color: var(--quiet);
+  font-size: 0.68em;
+  line-height: calc(1.7em / 0.68);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.verse.is-current {
+  font-size: 1.25em;
+  line-height: 1.55;
+}
+
+.is-current .verse-number {
+  color: var(--ribbon);
+  font-size: 0.56em;
+  font-weight: 700;
+  line-height: calc(1.55em / 0.56);
+}
+
+.is-current::before {
+  content: "";
+  position: absolute;
+  top: 0.4em;
+  bottom: 0.4em;
+  left: 0;
+  width: 7px;
+  background: var(--ribbon);
+}
+
+/* 듣는 동안에는 읽어 주는 절만 또렷하다 */
+.is-listening .verse:not(.is-current) {
+  color: var(--quiet);
+}
+
+.is-listening .is-current {
+  font-weight: 700;
+}
+
+/* 읽을 곳 고르기 */
+.picker {
+  width: min(880px, 100vw);
+  max-width: none;
+  height: min(860px, 100dvh);
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.picker[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.picker::backdrop {
+  background: rgb(33 30 28 / 0.6);
+}
+
+.picker-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 24px;
+}
+
+.picker-top h2 {
+  flex: 1;
+  margin: 0;
+  font-size: clamp(24px, 4vw, 32px);
+  line-height: 1.25;
+  word-break: keep-all;
+}
+
+.picker-top .key {
+  flex: none;
+}
+
+.picker-body {
+  overflow-y: auto;
+  padding: 0 24px 32px;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.choices .key {
+  scroll-margin-top: 100px;
+  text-align: left;
+  word-break: keep-all;
+}
+
+.choices.is-numbers {
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+}
+
+.choices.is-numbers .key {
+  padding: 0;
+  text-align: center;
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+}
+
+.halves {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  /* 책 목록을 내려도 구약과 신약은 늘 보인다 */
+  position: sticky;
+  top: 0;
+  padding-bottom: 14px;
+  background: var(--paper);
+}
+
+.from-start {
+  width: 100%;
+  min-height: 80px;
+  margin-bottom: 20px;
+  font-size: 28px;
+}
+
+.languages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 32px;
+}
+
+.source {
+  margin: 20px 0 0;
+  color: var(--quiet);
+  font-size: 19px;
+  line-height: 1.5;
+}
+
+@media (max-width: 600px) {
+  .key {
+    min-height: 58px;
+  }
+
+  .top {
+    gap: 8px;
+    padding-block: 10px;
+  }
+
+  .where {
+    padding: 6px 12px;
+    font-size: 21px;
+  }
+
+  .size .key {
+    width: 60px;
+    font-size: 20px;
+  }
+
+  .controls {
+    gap: 8px;
+    padding-block: 10px max(16px, env(safe-area-inset-bottom));
+  }
+
+  .controls .key {
+    min-height: 72px;
+  }
+
+  .verse.is-current {
+    font-size: 1.2em;
+  }
+
+  .picker {
+    height: 100dvh;
+    border-radius: 0;
+  }
+
+  .picker-top,
+  .picker-body {
+    padding-inline: 16px;
+  }
+
+  .picker-top .key {
+    padding-inline: 14px;
+    font-size: 21px;
+  }
+
+  .choices {
+    grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  }
+
+  .choices .key {
+    padding-inline: 14px;
+    font-size: 22px;
+  }
+
+  .choices.is-numbers {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}

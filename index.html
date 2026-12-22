@@ -3,43 +3,44 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#FBFAF7" />
     <title>성경 읽기</title>
+    <!-- 인터넷이 없으면 styles.css에 적힌 컴퓨터 기본 글꼴로 보인다 -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;600;700&display=swap" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <main class="reader-layout" aria-labelledby="app-title">
-      <h1 id="app-title">성경 읽기</h1>
+    <main class="app">
+      <header class="top">
+        <button class="key where" id="where-button" type="button" aria-haspopup="dialog"></button>
+        <div class="size">
+          <button class="key" id="smaller-button" type="button" aria-label="글자 작게">작게</button>
+          <button class="key" id="larger-button" type="button" aria-label="글자 크게">크게</button>
+        </div>
+      </header>
 
-      <section class="reader-panel" aria-label="성경 본문">
-        <header>
-          <div>
-            <p class="book-name" id="book-name">창세기</p>
-            <p class="reference" id="reference">1장 1절</p>
-          </div>
-        </header>
-
-        <article class="verse-window" id="passage-region" aria-live="polite" aria-atomic="true" lang="ko">
-          <p class="verse-text" id="verse-text"></p>
-        </article>
+      <section class="reader" id="reader" tabindex="0" aria-label="성경 본문">
+        <article class="page" id="page"></article>
       </section>
 
-      <section class="read-controls" aria-label="읽기 조작">
-        <button id="prev-button" type="button" aria-label="이전">&lt;</button>
-        <button id="next-button" type="button" aria-label="다음">&gt;</button>
-        <button id="smaller-button" type="button" aria-label="글자 작게">가-</button>
-        <button id="larger-button" type="button" aria-label="글자 크게">가+</button>
-        <button id="play-button" type="button" aria-label="음성 재생">재생</button>
-        <button id="pause-button" type="button" aria-label="음성 일시정지">일시정지</button>
-        <button id="stop-button" type="button" aria-label="음성 정지">정지</button>
-      </section>
-
-      <section class="passage-picker" aria-label="본문 이동">
-        <select id="version-select" aria-label="성경본 선택"></select>
-        <select id="book-select" aria-label="책 선택"></select>
-        <select id="chapter-select" aria-label="장 선택"></select>
-        <select id="verse-select" aria-label="절 선택"></select>
-      </section>
+      <nav class="controls" aria-label="읽기 조작">
+        <button class="key" id="prev-button" type="button">이전 절</button>
+        <button class="key" id="listen-button" type="button">듣기</button>
+        <button class="key key-main" id="next-button" type="button">다음 절</button>
+      </nav>
     </main>
+
+    <p class="visually-hidden" id="announcer" aria-live="polite"></p>
+
+    <dialog class="picker" id="picker" aria-labelledby="picker-title">
+      <header class="picker-top">
+        <h2 id="picker-title"></h2>
+        <button class="key" id="picker-back" type="button">뒤로</button>
+        <button class="key" id="picker-close" type="button">닫기</button>
+      </header>
+      <div class="picker-body" id="picker-body"></div>
+    </dialog>
 
     <script src="./bible-data.js"></script>
     <script src="./app.js"></script>
