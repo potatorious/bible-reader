@@ -2,12 +2,17 @@
   읽는 자리: 지금 절은 늘 본문 영역 맨 위 같은 높이에서 시작한다(app.js의 READING_TOP).
   색: 순백과 순흑은 쓰지 않는다. 강조색은 책갈피의 붉은색 하나뿐이다.
 */
+/* 어두운 화면은 기기 설정을 따른다. 색만 바뀌고 크기와 자리는 같다. */
 :root {
+  color-scheme: light dark;
+
   --paper: #fbfaf7;
   --ink: #211e1c;
   --quiet: #625b55;
   --key: #ece9e3;
   --ribbon: #8e1b22;
+  --main: var(--ink);
+  --backdrop: rgb(33 30 28 / 0.6);
   --focus: #2f6fde;
 
   --gothic: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
@@ -16,6 +21,19 @@
   --scale: 1;
   --text: calc(clamp(30px, 3.4vw, 46px) * var(--scale));
   --side: clamp(16px, 4vw, 48px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1b1917;
+    --ink: #e8e3da;
+    --quiet: #aaa197;
+    --key: #332f2b;
+    --ribbon: #e5757a;
+    --main: #cfc8bc; /* 넓은 버튼이 눈부시지 않게 글자색보다 조금 어둡다 */
+    --backdrop: rgb(0 0 0 / 0.7);
+    --focus: #7fabff;
+  }
 }
 
 * {
@@ -76,7 +94,7 @@ button {
 .key-main,
 .key[aria-pressed="true"],
 .key[aria-current="true"] {
-  background: var(--ink);
+  background: var(--main);
   color: var(--paper);
 }
 
@@ -239,6 +257,28 @@ button {
   background: var(--ribbon);
 }
 
+/* 본문이 아닌 안내. 글꼴과 크기로 말씀과 구별한다 */
+.verse-note {
+  grid-column: 2;
+  padding: 0.3em 0 0.5em;
+  color: var(--quiet);
+  font-family: var(--gothic);
+  font-size: clamp(20px, calc(var(--text) * 0.55), 32px);
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+/* 책갈피를 꽂아 둔 절: 번호 아래에 작은 리본 */
+.is-bookmarked .verse-number::after {
+  content: "";
+  display: block;
+  width: 0.6em;
+  height: 0.9em;
+  margin: -0.4em 0 0 auto;
+  background: var(--ribbon);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+}
+
 /* 듣는 동안에는 읽어 주는 절만 또렷하다 */
 .is-listening .verse:not(.is-current) {
   color: var(--quiet);
@@ -267,7 +307,7 @@ button {
 }
 
 .picker::backdrop {
-  background: rgb(33 30 28 / 0.6);
+  background: var(--backdrop);
 }
 
 .picker-top {
@@ -320,7 +360,7 @@ button {
 
 .halves {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
   /* 책 목록을 내려도 구약과 신약은 늘 보인다 */
   position: sticky;
@@ -329,11 +369,65 @@ button {
   background: var(--paper);
 }
 
+.halves .key {
+  padding-inline: 8px;
+}
+
+.progress,
+.preview {
+  display: block;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.check {
+  margin-left: 0.15em;
+  font-size: 0.7em;
+}
+
+.bookmarks {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bookmarks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.bookmarks .key {
+  text-align: left;
+}
+
+.preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.read-toggle {
+  width: 100%;
+  margin-top: 24px;
+}
+
+.hint {
+  margin: 0 0 16px;
+  font-size: 21px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
 .from-start {
   width: 100%;
   min-height: 80px;
   margin-bottom: 20px;
-  font-size: 28px;
+  font-size: clamp(24px, 4vw, 28px);
+  word-break: keep-all;
 }
 
 .languages {

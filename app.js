@@ -5,6 +5,7 @@ if (!bible) {
 }
 
 const STORAGE_KEY = "bible-reader";
+const RECORDS_KEY = "bible-reader-records";
 const SCALES = [0.8, 1, 1.2, 1.45, 1.75];
 const DEFAULT_SCALE_INDEX = 1;
 const READING_TOP = 12; // 지금 절이 놓이는 높이(px). 절이 바뀌어도 눈은 같은 자리를 본다.
@@ -94,13 +95,26 @@ function verseLabel(entry) {
   return entry.endNumber ? `${entry.number}–${entry.endNumber}` : entry.number;
 }
 
-function referenceLabel() {
-  const verse = verseLabel(versesOf()[verseIndex()]);
-  return isKorean() ? `${chapterLabel()} ${verse}절` : `${chapterLabel()}:${verse}`;
+// 고른 번역에 그 절이 없으면 가장 가까운 앞쪽 절을 찾는다.
+function findVerse({ bookId, chapter, verse }) {
+  const verses = versesOf(bookId, chapter);
+  return verses.filter((entry) => Number(entry.number) <= Number(verse)).at(-1) || verses[0];
+}
+
+function referenceLabel(reference = state) {
+  const chapter = chapterLabel(reference.bookId, reference.chapter);
+  const verse = verseLabel(findVerse(reference));
+  return isKorean() ? `${chapter} ${verse}절` : `${chapter}:${verse}`;
 }
 
 function currentText() {
   return versesOf()[verseIndex()].text;
+}
+
+// "(없음)"만 있는 절은 안내를 대신 읽어 준다.
+function spokenText() {
+  const { text, note } = versesOf()[verseIndex()];
+  return note && text === "(없음)" ? note : text;
 }
 
 // 고른 번역에 없는 절이면 가장 가까운 앞쪽 절로 맞춘다.
@@ -177,6 +191,76 @@ function restoreState() {
   }
 }
 
+/* ---------- 책갈피와 읽은 장 ---------- */
+
+// 이 기기의 브라우저에만 저장한다. 읽던 자리와 달리 바뀔 때만 쓴다.
+let records = { bookmarks: [], readChapters: [] };
+
+// 다른 탭에서 바꾼 것을 덮어쓰지 않도록 고치기 전에 다시 읽는다.
+function loadRecords() {
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(RECORDS_KEY));
+  } catch {
+    // 읽을 수 없으면 지금 화면에 있는 기록을 그대로 쓴다.
+  }
+  if (!saved || !Array.isArray(saved.bookmarks) || !Array.isArray(saved.readChapters)) {
+    return;
+  }
+
+  const exists = (bookId, chapter) => Boolean(getBook(bookId)) && Object.hasOwn(bible.text.kor[bookId], chapter);
+  records = {
+    bookmarks: saved.bookmarks.filter((mark) => mark && exists(mark.bookId, mark.chapter) && Number(mark.verse) > 0),
+    readChapters: saved.readChapters.filter((key) => typeof key === "string" && exists(...key.split("/")))
+  };
+}
+
+function changeRecords(change) {
+  loadRecords();
+  change();
+  try {
+    localStorage.setItem(RECORDS_KEY, JSON.stringify(records));
+  } catch {
+    // 저장이 막힌 브라우저에서는 창을 닫을 때까지만 기억한다.
+  }
+}
+
+function isSameVerse(a, b) {
+  return a.bookId === b.bookId && a.chapter === b.chapter && findVerse(a) === findVerse(b);
+}
+
+function isBookmarked(reference) {
+  return records.bookmarks.some((mark) => isSameVerse(mark, reference));
+}
+
+function toggleBookmark({ bookId, chapter, verse }) {
+  const reference = { bookId, chapter, verse };
+  changeRecords(() => {
+    if (isBookmarked(reference)) {
+      records.bookmarks = records.bookmarks.filter((mark) => !isSameVerse(mark, reference));
+    } else {
+      records.bookmarks.unshift(reference);
+    }
+  });
+}
+
+function isRead(bookId, chapter) {
+  return records.readChapters.includes(`${bookId}/${chapter}`);
+}
+
+function setRead(bookId, chapter, read) {
+  if (isRead(bookId, chapter) === read) {
+    return;
+  }
+  const key = `${bookId}/${chapter}`;
+  changeRecords(() => {
+    records.readChapters = records.readChapters.filter((saved) => saved !== key);
+    if (read) {
+      records.readChapters.push(key);
+    }
+  });
+}
+
 /* ---------- 화면 그리기 ---------- */
 
 let renderedChapter = "";
@@ -200,6 +284,9 @@ function renderChapter() {
     const verse = createElement("p", "verse");
     verse.dataset.verse = entry.number;
     verse.append(createElement("span", "verse-number", verseLabel(entry)), createElement("span", "", entry.text));
+    if (entry.note) {
+      verse.append(createElement("span", "verse-note", entry.note));
+    }
     page.append(verse);
   });
 }
@@ -247,6 +334,10 @@ function render() {
   elements.page.querySelectorAll(".verse").forEach((verse) => {
     const isCurrent = verse.dataset.verse === state.verse;
     verse.classList.toggle("is-current", isCurrent);
+    verse.classList.toggle(
+      "is-bookmarked",
+      isBookmarked({ bookId: state.bookId, chapter: state.chapter, verse: verse.dataset.verse })
+    );
     if (isCurrent) {
       verse.setAttribute("aria-current", "true");
     } else {
@@ -273,13 +364,24 @@ function goTo(reference) {
   stopListening();
   Object.assign(state, reference);
   render();
-  elements.announcer.textContent = `${referenceLabel()}. ${currentText()}`;
+  elements.announcer.textContent = `${referenceLabel()}. ${spokenText()}`;
 }
 
 function move(delta) {
   const reference = neighborReference(delta);
-  if (reference) {
-    goTo(reference);
+  if (!reference) {
+    return;
+  }
+
+  // 마지막 절에서 다음 장으로 넘어가면 그 장을 다 읽은 것으로 본다.
+  if (delta > 0 && (reference.bookId !== state.bookId || reference.chapter !== state.chapter)) {
+    setRead(state.bookId, state.chapter, true);
+  }
+  goTo(reference);
+
+  // 성경의 맨 끝 절은 더 넘어갈 곳이 없으므로 닿았을 때 표시한다.
+  if (delta > 0 && !neighborReference(1)) {
+    setRead(state.bookId, state.chapter, true);
   }
 }
 
@@ -349,7 +451,7 @@ function followSpeech(ratio) {
 function speakCurrentVerse({ withReference }) {
   const runId = ++speechRunId;
   const intro = withReference ? spokenReference() : "";
-  const text = currentText();
+  const text = spokenText();
   const language = isKorean() ? "ko-KR" : "en-US";
   const utterance = new SpeechSynthesisUtterance(intro + text);
   utterance.lang = language;
@@ -372,6 +474,7 @@ function speakCurrentVerse({ withReference }) {
       render();
       speakCurrentVerse({ withReference: false });
     } else {
+      setRead(state.bookId, state.chapter, true);
       stopListening();
       render();
     }
@@ -419,7 +522,7 @@ function toggleListening() {
 
 /* ---------- 읽을 곳 고르기 ---------- */
 
-const picker = { step: "book", bookId: "", chapter: "", isNewTestament: false };
+const picker = { step: "book", bookId: "", chapter: "", section: "old" };
 
 function choiceButton(label, isCurrent, onClick) {
   const button = createElement("button", "key", label);
@@ -448,6 +551,14 @@ function showPickerStep(step, changes = {}) {
   renderPicker();
 }
 
+// 표시만 바꿀 때는 보던 자리를 그대로 둔다.
+function refreshPicker() {
+  const { scrollTop } = elements.pickerBody;
+  render();
+  renderPicker();
+  elements.pickerBody.scrollTop = scrollTop;
+}
+
 function finishPicking(verse) {
   elements.picker.close();
   goTo({ bookId: picker.bookId, chapter: picker.chapter, verse });
@@ -460,29 +571,88 @@ function changeVersion(version) {
   renderPicker();
 }
 
+function bookButton(book) {
+  const button = choiceButton(bookName(book.id), book.id === state.bookId, () => {
+    const chapters = chapterNumbers(book.id);
+    if (chapters.length === 1) {
+      showPickerStep("verse", { bookId: book.id, chapter: chapters[0] });
+    } else {
+      showPickerStep("chapter", { bookId: book.id });
+    }
+  });
+
+  const chapters = chapterNumbers(book.id);
+  const readCount = chapters.filter((chapter) => isRead(book.id, chapter)).length;
+  if (readCount > 0) {
+    const progress = readCount === chapters.length
+      ? "✓ 다 읽음"
+      : `${chapters.length}${chapterUnit(book.id)} 중 ${readCount}${chapterUnit(book.id)} 읽음`;
+    const label = createElement("span", "progress", progress);
+    label.lang = "ko";
+    button.append(label);
+  }
+  return button;
+}
+
+function renderBookmarks() {
+  const here = isBookmarked(state);
+  const toggleHere = choiceButton(`${referenceLabel()}에 책갈피 ${here ? "빼기" : "꽂기"}`, false, () => {
+    toggleBookmark(state);
+    refreshPicker();
+  });
+  toggleHere.classList.add("from-start");
+  if (!here) {
+    toggleHere.classList.add("key-main");
+  }
+  elements.pickerBody.append(toggleHere);
+
+  if (records.bookmarks.length === 0) {
+    elements.pickerBody.append(createElement("p", "hint", "아직 꽂아 둔 책갈피가 없습니다."));
+    return;
+  }
+
+  const list = createElement("ul", "bookmarks");
+  records.bookmarks.forEach((mark) => {
+    const label = referenceLabel(mark);
+    const open = choiceButton(label, false, () => {
+      elements.picker.close();
+      goTo({ ...mark });
+    });
+    open.append(createElement("span", "preview", findVerse(mark).text));
+
+    const remove = choiceButton("빼기", false, () => {
+      toggleBookmark(mark);
+      refreshPicker();
+    });
+    remove.setAttribute("aria-label", `${label} 책갈피 빼기`);
+
+    const item = createElement("li");
+    item.append(open, remove);
+    list.append(item);
+  });
+  elements.pickerBody.append(list);
+}
+
 function renderBookStep() {
   const halves = createElement("div", "halves");
   halves.append(
-    toggleButton("구약", !picker.isNewTestament, () => showPickerStep("book", { isNewTestament: false })),
-    toggleButton("신약", picker.isNewTestament, () => showPickerStep("book", { isNewTestament: true }))
+    ...Object.entries({ old: "구약", new: "신약", bookmarks: "책갈피" }).map(([section, label]) =>
+      toggleButton(label, picker.section === section, () => showPickerStep("book", { section }))
+    )
   );
 
-  const books = picker.isNewTestament
+  elements.pickerTitle.textContent = "어디를 읽을까요?";
+  if (picker.section === "bookmarks") {
+    elements.pickerBody.append(halves);
+    renderBookmarks();
+    return;
+  }
+
+  const books = picker.section === "new"
     ? bible.books.slice(OLD_TESTAMENT_BOOKS)
     : bible.books.slice(0, OLD_TESTAMENT_BOOKS);
 
-  const bookList = choices(
-    books.map((book) =>
-      choiceButton(bookName(book.id), book.id === state.bookId, () => {
-        const chapters = chapterNumbers(book.id);
-        if (chapters.length === 1) {
-          showPickerStep("verse", { bookId: book.id, chapter: chapters[0] });
-        } else {
-          showPickerStep("chapter", { bookId: book.id });
-        }
-      })
-    )
-  );
+  const bookList = choices(books.map(bookButton));
   bookList.lang = bible.versions[state.version].language;
 
   const languages = createElement("div", "languages");
@@ -494,7 +664,6 @@ function renderBookStep() {
     )
   );
 
-  elements.pickerTitle.textContent = "어디를 읽을까요?";
   elements.pickerBody.append(
     halves,
     bookList,
@@ -505,13 +674,20 @@ function renderBookStep() {
 
 function renderChapterStep() {
   elements.pickerTitle.textContent = `${bookName(picker.bookId)} 몇 ${chapterUnit(picker.bookId)}?`;
+  const unit = chapterUnit(picker.bookId);
   elements.pickerBody.append(
+    createElement("p", "hint", `끝까지 읽은 ${unit}에는 ✓가 표시됩니다.`),
     choices(
-      chapterNumbers(picker.bookId).map((chapter) =>
-        choiceButton(chapter, picker.bookId === state.bookId && chapter === state.chapter, () =>
+      chapterNumbers(picker.bookId).map((chapter) => {
+        const button = choiceButton(chapter, picker.bookId === state.bookId && chapter === state.chapter, () =>
           showPickerStep("verse", { chapter })
-        )
-      ),
+        );
+        if (isRead(picker.bookId, chapter)) {
+          button.append(createElement("span", "check", "✓"));
+          button.setAttribute("aria-label", `${chapter}${unit}, 읽음`);
+        }
+        return button;
+      }),
       true
     )
   );
@@ -523,6 +699,13 @@ function renderVerseStep() {
   const fromStart = choiceButton("처음부터 읽기", false, () => finishPicking(verses[0].number));
   fromStart.classList.add("key-main", "from-start");
 
+  const read = isRead(picker.bookId, picker.chapter);
+  const readToggle = choiceButton(read ? "✓ 읽은 표시 지우기" : "다 읽었다고 표시하기", false, () => {
+    setRead(picker.bookId, picker.chapter, !read);
+    refreshPicker();
+  });
+  readToggle.classList.add("read-toggle");
+
   elements.pickerTitle.textContent = `${chapterLabel(picker.bookId, picker.chapter)} 몇 절?`;
   elements.pickerBody.append(
     fromStart,
@@ -533,7 +716,8 @@ function renderVerseStep() {
         )
       ),
       true
-    )
+    ),
+    readToggle
   );
 }
 
@@ -556,7 +740,7 @@ function openPicker() {
   render();
   elements.picker.showModal();
   showPickerStep("book", {
-    isNewTestament: bible.books.indexOf(getBook()) >= OLD_TESTAMENT_BOOKS
+    section: bible.books.indexOf(getBook()) >= OLD_TESTAMENT_BOOKS ? "new" : "old"
   });
 }
 
@@ -587,6 +771,18 @@ function bindEvents() {
 
   window.addEventListener("pagehide", stopListening);
 
+  // 다른 탭에서 책갈피나 읽은 장이 바뀌면 따라 바꾼다.
+  window.addEventListener("storage", (event) => {
+    if (event.key === RECORDS_KEY) {
+      loadRecords();
+      if (elements.picker.open) {
+        refreshPicker();
+      } else {
+        render();
+      }
+    }
+  });
+
   window.addEventListener("keydown", (event) => {
     if (elements.picker.open || event.altKey || event.ctrlKey || event.metaKey) {
       return;
@@ -601,6 +797,7 @@ function bindEvents() {
 function init() {
   elements.listenButton.disabled = !canSpeak;
   restoreState();
+  loadRecords();
   bindEvents();
   render();
 

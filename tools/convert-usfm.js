@@ -150,9 +150,10 @@ function parseKoreanVersion(dirName) {
   const dir = path.join(root, dirName);
   const source = JSON.parse(fs.readFileSync(path.join(dir, "bible_1961_krv.json"), "utf8"));
   const psalmTitles = JSON.parse(fs.readFileSync(path.join(dir, "psalm-titles.json"), "utf8"));
+  const notes = JSON.parse(fs.readFileSync(path.join(dir, "notes.json"), "utf8"));
   const booksByName = new Map(source.map((entry) => [entry.book, entry]));
 
-  return Object.fromEntries(
+  const books = Object.fromEntries(
     canonicalBooks.map(([id, , enName]) => {
       const book = booksByName.get(enName.replace(/ /g, "")) || (id === "SNG" && booksByName.get("SongofSolomon"));
       if (!book) {
@@ -183,6 +184,17 @@ function parseKoreanVersion(dirName) {
       return [id, chapters];
     })
   );
+
+  // "(없음)"이나 [ ]처럼 설명이 필요한 절에 안내를 붙인다. 본문은 고치지 않는다.
+  for (const [reference, note] of Object.entries(notes)) {
+    const [id, chapter, number] = reference.split(/[ :]/);
+    const entry = books[id]?.[chapter]?.find((verse) => verse.number === number);
+    if (!entry) {
+      throw new Error(`Unknown verse in notes.json: ${reference}`);
+    }
+    entry.note = note;
+  }
+  return books;
 }
 
 function countVerses(books) {
