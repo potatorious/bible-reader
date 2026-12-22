@@ -4,36 +4,35 @@ if (!bible) {
   throw new Error("BIBLE_DATA is not loaded. Check bible-data.js script order.");
 }
 
-const defaultLocation = { bookId: "GEN", chapter: "1", verse: "1" };
+const STORAGE_KEY = "bible-reader";
+const SCALES = [0.8, 1, 1.2, 1.45, 1.75];
+const DEFAULT_SCALE_INDEX = 1;
+const READING_TOP = 12; // 지금 절이 놓이는 높이(px). 절이 바뀌어도 눈은 같은 자리를 본다.
+const OLD_TESTAMENT_BOOKS = 39;
 
 const state = {
   version: "kor",
-  bookId: defaultLocation.bookId,
-  chapter: defaultLocation.chapter,
-  verse: defaultLocation.verse,
-  fontScale: 0.75
+  bookId: "GEN",
+  chapter: "1",
+  verse: "1",
+  scaleIndex: DEFAULT_SCALE_INDEX
 };
 
-const savedLocationsByVersion = Object.fromEntries(
-  Object.keys(bible.versions).map((version) => [version, { ...defaultLocation }])
-);
-
 const elements = {
-  bookName: document.querySelector("#book-name"),
-  reference: document.querySelector("#reference"),
-  passageRegion: document.querySelector("#passage-region"),
-  verseText: document.querySelector("#verse-text"),
-  prevButton: document.querySelector("#prev-button"),
-  nextButton: document.querySelector("#next-button"),
+  whereButton: document.querySelector("#where-button"),
   smallerButton: document.querySelector("#smaller-button"),
   largerButton: document.querySelector("#larger-button"),
-  versionSelect: document.querySelector("#version-select"),
-  bookSelect: document.querySelector("#book-select"),
-  chapterSelect: document.querySelector("#chapter-select"),
-  verseSelect: document.querySelector("#verse-select"),
-  playButton: document.querySelector("#play-button"),
-  pauseButton: document.querySelector("#pause-button"),
-  stopButton: document.querySelector("#stop-button")
+  reader: document.querySelector("#reader"),
+  page: document.querySelector("#page"),
+  prevButton: document.querySelector("#prev-button"),
+  listenButton: document.querySelector("#listen-button"),
+  nextButton: document.querySelector("#next-button"),
+  announcer: document.querySelector("#announcer"),
+  picker: document.querySelector("#picker"),
+  pickerTitle: document.querySelector("#picker-title"),
+  pickerBack: document.querySelector("#picker-back"),
+  pickerClose: document.querySelector("#picker-close"),
+  pickerBody: document.querySelector("#picker-body")
 };
 
 Object.entries(elements).forEach(([name, element]) => {
@@ -42,476 +41,555 @@ Object.entries(elements).forEach(([name, element]) => {
   }
 });
 
-function currentVersion() {
-  return bible.versions[state.version];
+function createElement(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) {
+    element.className = className;
+  }
+  if (text !== undefined) {
+    element.textContent = text;
+  }
+  return element;
 }
 
-function isKoreanVersion() {
-  return currentVersion().language === "ko";
+/* ---------- 본문 찾기 ---------- */
+
+function isKorean() {
+  return bible.versions[state.version].language === "ko";
 }
 
 function getBook(bookId = state.bookId) {
   return bible.books.find((book) => book.id === bookId);
 }
 
-function getBookText(bookId = state.bookId, version = state.version) {
-  return bible.text[version][bookId];
+function bookName(bookId = state.bookId) {
+  const book = getBook(bookId);
+  return isKorean() ? book.koName : book.enName;
 }
 
-function getChapterVerses(bookId = state.bookId, chapter = state.chapter, version = state.version) {
-  return getBookText(bookId, version)[String(chapter)] || [];
+function chapterNumbers(bookId = state.bookId, version = state.version) {
+  return Object.keys(bible.text[version][bookId]);
 }
 
-function getVerseEntry(bookId = state.bookId, chapter = state.chapter, verse = state.verse, version = state.version) {
-  return getChapterVerses(bookId, chapter, version).find((entry) => entry.number === String(verse)) || null;
+function versesOf(bookId = state.bookId, chapter = state.chapter, version = state.version) {
+  return bible.text[version][bookId][chapter] || [];
 }
 
-function hasVerse(version, ref) {
-  return Boolean(getVerseEntry(ref.bookId, ref.chapter, ref.verse, version));
+function verseIndex() {
+  return versesOf().findIndex((entry) => entry.number === state.verse);
 }
 
-function allRefsForVersion(version) {
-  return bible.books.flatMap((book) =>
-    Object.entries(bible.text[version][book.id]).flatMap(([chapter, verses]) =>
-      verses.map((entry) => ({ bookId: book.id, chapter, verse: entry.number }))
-    )
-  );
+function chapterUnit(bookId = state.bookId) {
+  return bookId === "PSA" ? "편" : "장";
 }
 
-const refsByVersion = Object.fromEntries(
-  Object.keys(bible.versions).map((version) => [version, allRefsForVersion(version)])
-);
-const canSpeak = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
-const baseFontSize = 80;
-let cachedVoices = [];
-let speechRunId = 0;
-let pendingStopTimer = null;
-let isPausedByUser = false;
-
-function getVerseText() {
-  return getVerseEntry()?.text || "";
+function chapterLabel(bookId = state.bookId, chapter = state.chapter) {
+  return isKorean()
+    ? `${bookName(bookId)} ${chapter}${chapterUnit(bookId)}`
+    : `${bookName(bookId)} ${chapter}`;
 }
 
-function getBookName(book = getBook()) {
-  return isKoreanVersion() ? book.koName : book.enName;
+// 묶어서 번역한 절은 "8–9"처럼 적는다.
+function verseLabel(entry) {
+  return entry.endNumber ? `${entry.number}–${entry.endNumber}` : entry.number;
 }
 
-const sinoKoreanDigits = ["", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"];
-const sinoKoreanUnits = [
-  { value: 1000, label: "천" },
-  { value: 100, label: "백" },
-  { value: 10, label: "십" }
-];
+function referenceLabel() {
+  const verse = verseLabel(versesOf()[verseIndex()]);
+  return isKorean() ? `${chapterLabel()} ${verse}절` : `${chapterLabel()}:${verse}`;
+}
 
-function numberToSinoKorean(value) {
-  if (!/^\d+$/.test(String(value))) {
-    return String(value);
+function currentText() {
+  return versesOf()[verseIndex()].text;
+}
+
+// 고른 번역에 없는 절이면 가장 가까운 앞쪽 절로 맞춘다.
+function normalizeReference() {
+  if (!getBook()) {
+    state.bookId = "GEN";
   }
 
-  let remaining = Number(value);
-
-  if (!Number.isInteger(remaining) || remaining <= 0 || remaining >= 10000) {
-    return String(value);
+  const chapters = chapterNumbers();
+  if (!chapters.includes(state.chapter)) {
+    state.chapter = chapters.filter((chapter) => Number(chapter) <= Number(state.chapter)).at(-1) || chapters[0];
   }
 
-  let spoken = "";
+  if (verseIndex() < 0) {
+    const numbers = versesOf().map((entry) => entry.number);
+    state.verse = numbers.filter((number) => Number(number) <= Number(state.verse)).at(-1) || numbers[0];
+  }
+}
 
-  sinoKoreanUnits.forEach(({ value: unitValue, label }) => {
-    const digit = Math.floor(remaining / unitValue);
-    if (digit > 0) {
-      spoken += `${digit > 1 ? sinoKoreanDigits[digit] : ""}${label}`;
-      remaining %= unitValue;
+function neighborReference(delta) {
+  const nextVerse = versesOf()[verseIndex() + delta];
+  if (nextVerse) {
+    return { bookId: state.bookId, chapter: state.chapter, verse: nextVerse.number };
+  }
+
+  const chapters = chapterNumbers();
+  let bookId = state.bookId;
+  let chapter = chapters[chapters.indexOf(state.chapter) + delta];
+
+  if (!chapter) {
+    const book = bible.books[bible.books.indexOf(getBook()) + delta];
+    if (!book) {
+      return null;
+    }
+    bookId = book.id;
+    chapter = chapterNumbers(bookId).at(delta > 0 ? 0 : -1);
+  }
+
+  return { bookId, chapter, verse: versesOf(bookId, chapter).at(delta > 0 ? 0 : -1).number };
+}
+
+/* ---------- 읽던 자리 저장 ---------- */
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // 저장이 막힌 브라우저에서도 읽기는 그대로 된다.
+  }
+}
+
+function restoreState() {
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+  } catch {
+    // 저장된 값을 읽을 수 없으면 처음 상태로 시작한다.
+  }
+
+  if (!saved || typeof saved !== "object") {
+    return;
+  }
+
+  if (Object.hasOwn(bible.versions, saved.version)) {
+    state.version = saved.version;
+  }
+  if (getBook(saved.bookId)) {
+    state.bookId = saved.bookId;
+    state.chapter = String(saved.chapter);
+    state.verse = String(saved.verse);
+  }
+  if (SCALES[saved.scaleIndex]) {
+    state.scaleIndex = saved.scaleIndex;
+  }
+}
+
+/* ---------- 화면 그리기 ---------- */
+
+let renderedChapter = "";
+
+function renderChapter() {
+  const key = `${state.version}/${state.bookId}/${state.chapter}`;
+  if (key === renderedChapter) {
+    return;
+  }
+  renderedChapter = key;
+
+  const { page } = elements;
+  page.lang = bible.versions[state.version].language;
+  page.replaceChildren(createElement("h1", "", chapterLabel()));
+
+  versesOf().forEach((entry) => {
+    if (entry.title) {
+      page.append(createElement("p", "psalm-title", entry.title));
+    }
+
+    const verse = createElement("p", "verse");
+    verse.dataset.verse = entry.number;
+    verse.append(createElement("span", "verse-number", verseLabel(entry)), createElement("span", "", entry.text));
+    page.append(verse);
+  });
+}
+
+function currentVerseElement() {
+  return elements.page.querySelector(".is-current");
+}
+
+function scrollToCurrentVerse() {
+  const { reader } = elements;
+  if (verseIndex() === 0) {
+    reader.scrollTop = 0; // 첫 절은 장 제목과 함께 보여 준다.
+    return;
+  }
+  const offset = currentVerseElement().getBoundingClientRect().top - reader.getBoundingClientRect().top;
+  reader.scrollTop += offset - READING_TOP;
+}
+
+function updateMoreLine() {
+  const { reader, page } = elements;
+  const contentBottom = page.lastElementChild.getBoundingClientRect().bottom;
+  reader.classList.toggle("has-more", contentBottom > reader.getBoundingClientRect().bottom + 4);
+}
+
+function render() {
+  normalizeReference();
+  renderChapter();
+
+  elements.page.querySelectorAll(".verse").forEach((verse) => {
+    const isCurrent = verse.dataset.verse === state.verse;
+    verse.classList.toggle("is-current", isCurrent);
+    if (isCurrent) {
+      verse.setAttribute("aria-current", "true");
+    } else {
+      verse.removeAttribute("aria-current");
     }
   });
 
+  document.documentElement.style.setProperty("--scale", SCALES[state.scaleIndex]);
+  elements.page.classList.toggle("is-listening", isListening);
+  elements.whereButton.textContent = referenceLabel();
+  elements.whereButton.setAttribute("aria-label", `${referenceLabel()}, 다른 곳 고르기`);
+  elements.listenButton.textContent = isListening ? "멈춤" : "듣기";
+  elements.prevButton.disabled = !neighborReference(-1);
+  elements.nextButton.disabled = !neighborReference(1);
+  elements.smallerButton.disabled = state.scaleIndex === 0;
+  elements.largerButton.disabled = state.scaleIndex === SCALES.length - 1;
+
+  scrollToCurrentVerse();
+  updateMoreLine();
+  saveState();
+}
+
+function goTo(reference) {
+  stopListening();
+  Object.assign(state, reference);
+  render();
+  elements.announcer.textContent = `${referenceLabel()}. ${currentText()}`;
+}
+
+function move(delta) {
+  const reference = neighborReference(delta);
+  if (reference) {
+    goTo(reference);
+  }
+}
+
+function changeScale(delta) {
+  state.scaleIndex = Math.min(Math.max(state.scaleIndex + delta, 0), SCALES.length - 1);
+  render();
+}
+
+/* ---------- 듣기 ---------- */
+
+const canSpeak = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+let isListening = false;
+let speechRunId = 0;
+let currentUtterance = null; // 읽는 도중 사라지지 않도록 붙잡아 둔다.
+
+const sinoKoreanDigits = ["", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"];
+
+function numberToSinoKorean(value) {
+  let remaining = Number(value);
+  let spoken = "";
+  [
+    [100, "백"],
+    [10, "십"]
+  ].forEach(([unit, label]) => {
+    const digit = Math.floor(remaining / unit);
+    if (digit > 0) {
+      spoken += `${digit > 1 ? sinoKoreanDigits[digit] : ""}${label}`;
+      remaining %= unit;
+    }
+  });
   return `${spoken}${sinoKoreanDigits[remaining]}`;
 }
 
-function referenceForDisplay() {
-  if (!isKoreanVersion()) {
-    return `Chapter ${state.chapter} Verse ${state.verse}`;
-  }
-
-  return `${state.chapter}장 ${state.verse}절`;
+function spokenReference() {
+  return isKorean()
+    ? `${bookName()} ${numberToSinoKorean(state.chapter)} ${chapterUnit()} ${numberToSinoKorean(state.verse)} 절. `
+    : `${bookName()} chapter ${state.chapter} verse ${state.verse}. `;
 }
 
-function chapterLabel(chapter) {
-  return isKoreanVersion() ? `${chapter}장` : `Chapter ${chapter}`;
-}
-
-function verseLabel(verse) {
-  return isKoreanVersion() ? `${verse}절` : `Verse ${verse}`;
-}
-
-function referenceForSpeech() {
-  if (!isKoreanVersion()) {
-    return `${getBookName()} chapter ${state.chapter} verse ${state.verse}`;
-  }
-
-  return `${getBookName()} ${numberToSinoKorean(state.chapter)} 장 ${numberToSinoKorean(state.verse)} 절`;
-}
-
-function refsForVersion(version = state.version) {
-  return refsByVersion[version] || [];
-}
-
-function availableBooks() {
-  const bookIds = new Set(refsForVersion().map((ref) => ref.bookId));
-  return bible.books.filter((book) => bookIds.has(book.id));
-}
-
-function availableChapters(bookId = state.bookId) {
-  return [...new Set(refsForVersion().filter((ref) => ref.bookId === bookId).map((ref) => ref.chapter))];
-}
-
-function availableVerses(bookId = state.bookId, chapter = state.chapter) {
-  return refsForVersion()
-    .filter((ref) => ref.bookId === bookId && ref.chapter === String(chapter))
-    .map((ref) => ref.verse);
-}
-
-function firstAvailableVerse(bookId = state.bookId, chapter = state.chapter) {
-  return availableVerses(bookId, chapter)[0] || "1";
-}
-
-function firstReferenceForVersion(version = state.version) {
-  return refsForVersion(version)[0];
-}
-
-function clamp(value, min, max) {
-  return Math.min(Math.max(value, min), max);
-}
-
-function currentFlatIndex() {
-  return refsForVersion().findIndex(
-    (ref) => ref.bookId === state.bookId && ref.chapter === state.chapter && ref.verse === state.verse
-  );
-}
-
-function replaceOptions(select, options, selectedValue) {
-  select.replaceChildren(
-    ...options.map(({ value, label }) => {
-      const option = document.createElement("option");
-      option.value = String(value);
-      option.textContent = label;
-      option.selected = String(value) === String(selectedValue);
-      return option;
-    })
-  );
-}
-
-function syncSelectors() {
-  replaceOptions(
-    elements.versionSelect,
-    Object.entries(bible.versions).map(([value, info]) => ({ value, label: info.label })),
-    state.version
-  );
-
-  replaceOptions(
-    elements.bookSelect,
-    availableBooks().map((book) => ({
-      value: book.id,
-      label: isKoreanVersion() ? book.koName : book.enName
-    })),
-    state.bookId
-  );
-
-  replaceOptions(
-    elements.chapterSelect,
-    availableChapters().map((chapter) => ({ value: chapter, label: chapterLabel(chapter) })),
-    state.chapter
-  );
-
-  replaceOptions(
-    elements.verseSelect,
-    availableVerses().map((verse) => ({ value: verse, label: verseLabel(verse) })),
-    state.verse
-  );
-
-  const chapterAriaLabel = isKoreanVersion() ? "장 선택" : "Chapter selection";
-  const verseAriaLabel = isKoreanVersion() ? "절 선택" : "Verse selection";
-  elements.chapterSelect.setAttribute("aria-label", chapterAriaLabel);
-  elements.verseSelect.setAttribute("aria-label", verseAriaLabel);
-}
-
-function refreshVoiceCache() {
-  cachedVoices = canSpeak ? window.speechSynthesis.getVoices() : [];
-}
-
-function preferredVoice() {
-  const language = currentVersion().language === "ko" ? "ko-KR" : "en-US";
+function preferredVoice(language) {
+  const voices = window.speechSynthesis.getVoices();
   return (
-    cachedVoices.find((voice) => voice.lang === language) ||
-    cachedVoices.find((voice) => voice.lang.toLowerCase().startsWith(language.slice(0, 2).toLowerCase())) ||
+    voices.find((voice) => voice.lang.replace("_", "-") === language) ||
+    voices.find((voice) => voice.lang.toLowerCase().startsWith(language.slice(0, 2))) ||
     null
   );
 }
 
-function hasSpeechQueue() {
-  return window.speechSynthesis.speaking || window.speechSynthesis.pending;
-}
-
-function clearPendingStop() {
-  if (!pendingStopTimer) {
+// 화면보다 긴 절은 읽는 곳을 따라 내려간다. 위치를 알려 주지 않는 음성에서는 움직이지 않는다.
+function followSpeech(ratio) {
+  const { reader } = elements;
+  const verse = currentVerseElement();
+  if (verse.offsetHeight <= reader.clientHeight - READING_TOP * 2) {
     return;
   }
 
-  window.clearTimeout(pendingStopTimer);
-  pendingStopTimer = null;
-}
-
-function cancelSpeechQueue({ confirmCancel = false } = {}) {
-  if (!canSpeak) {
-    return;
-  }
-
-  speechRunId += 1;
-  clearPendingStop();
-  isPausedByUser = false;
-
-  if (window.speechSynthesis.paused) {
-    window.speechSynthesis.resume();
-  }
-
-  window.speechSynthesis.cancel();
-
-  if (confirmCancel) {
-    pendingStopTimer = window.setTimeout(() => {
-      window.speechSynthesis.cancel();
-      pendingStopTimer = null;
-    }, 0);
+  const view = reader.getBoundingClientRect();
+  const box = verse.getBoundingClientRect();
+  const spokenAt = box.top + box.height * ratio - view.top;
+  if (spokenAt > reader.clientHeight * 0.6) {
+    const toSpoken = spokenAt - reader.clientHeight * 0.35;
+    const toVerseEnd = box.bottom - view.bottom + READING_TOP;
+    reader.scrollTop += Math.max(0, Math.min(toSpoken, toVerseEnd));
   }
 }
 
-function stopSpeech() {
-  cancelSpeechQueue({ confirmCancel: true });
-}
+function speakCurrentVerse({ withReference }) {
+  const runId = ++speechRunId;
+  const intro = withReference ? spokenReference() : "";
+  const text = currentText();
+  const language = isKorean() ? "ko-KR" : "en-US";
+  const utterance = new SpeechSynthesisUtterance(intro + text);
+  utterance.lang = language;
+  utterance.voice = preferredVoice(language);
+  utterance.rate = 0.9;
 
-function buildUtterance(runId) {
-  const utterance = new SpeechSynthesisUtterance(`${referenceForSpeech()}. ${getVerseText()}`);
-  utterance.lang = currentVersion().language === "ko" ? "ko-KR" : "en-US";
-  utterance.rate = 1;
-  utterance.pitch = 1;
-  utterance.voice = preferredVoice();
+  utterance.onboundary = (event) => {
+    if (runId === speechRunId) {
+      followSpeech(Math.max(0, event.charIndex - intro.length) / text.length);
+    }
+  };
 
   utterance.onend = () => {
-    if (runId === speechRunId) {
-      isPausedByUser = false;
-      clearPendingStop();
+    if (runId !== speechRunId) {
+      return;
+    }
+    const nextVerse = versesOf()[verseIndex() + 1];
+    if (nextVerse) {
+      state.verse = nextVerse.number;
+      render();
+      speakCurrentVerse({ withReference: false });
+    } else {
+      stopListening();
+      render();
     }
   };
 
   utterance.onerror = () => {
     if (runId === speechRunId) {
-      isPausedByUser = false;
-      clearPendingStop();
+      stopListening();
+      render();
     }
   };
 
-  return utterance;
+  currentUtterance = utterance;
+  window.speechSynthesis.speak(utterance);
 }
 
-function startSpeech() {
+function stopListening() {
+  if (!isListening) {
+    return;
+  }
+  isListening = false;
   speechRunId += 1;
-  window.speechSynthesis.speak(buildUtterance(speechRunId));
+  currentUtterance = null;
+  window.speechSynthesis.cancel();
 }
 
-function playSpeech() {
-  if (!canSpeak) {
+function toggleListening() {
+  if (isListening) {
+    stopListening();
+    render();
     return;
   }
 
-  clearPendingStop();
-
-  if (isPausedByUser) {
-    isPausedByUser = false;
-    if (window.speechSynthesis.paused || hasSpeechQueue()) {
-      window.speechSynthesis.resume();
-      return;
+  isListening = true;
+  render();
+  window.speechSynthesis.cancel();
+  const runId = ++speechRunId;
+  // 멈춘 직후 바로 말하면 무시하는 브라우저가 있어 한 박자 쉰다.
+  window.setTimeout(() => {
+    if (runId === speechRunId) {
+      speakCurrentVerse({ withReference: true });
     }
+  }, 0);
+}
+
+/* ---------- 읽을 곳 고르기 ---------- */
+
+const picker = { step: "book", bookId: "", chapter: "", isNewTestament: false };
+
+function choiceButton(label, isCurrent, onClick) {
+  const button = createElement("button", "key", label);
+  button.type = "button";
+  if (isCurrent) {
+    button.setAttribute("aria-current", "true");
   }
-
-  if (hasSpeechQueue()) {
-    cancelSpeechQueue();
-    pendingStopTimer = window.setTimeout(() => {
-      pendingStopTimer = null;
-      startSpeech();
-    }, 0);
-    return;
-  }
-
-  startSpeech();
+  button.addEventListener("click", onClick);
+  return button;
 }
 
-function pauseSpeech() {
-  if (!canSpeak || window.speechSynthesis.paused || !hasSpeechQueue()) {
-    return;
-  }
-
-  window.speechSynthesis.pause();
-  isPausedByUser = true;
+function toggleButton(label, isPressed, onClick) {
+  const button = choiceButton(label, false, onClick);
+  button.setAttribute("aria-pressed", String(isPressed));
+  return button;
 }
 
-function saveCurrentLocation() {
-  savedLocationsByVersion[state.version] = {
-    bookId: state.bookId,
-    chapter: state.chapter,
-    verse: state.verse
-  };
+function choices(buttons, isNumbers = false) {
+  const list = createElement("div", isNumbers ? "choices is-numbers" : "choices");
+  list.append(...buttons);
+  return list;
 }
 
-function restoreLocationForVersion(version) {
-  const saved = savedLocationsByVersion[version] || firstReferenceForVersion(version);
-  state.bookId = saved.bookId;
-  state.chapter = String(saved.chapter);
-  state.verse = String(saved.verse);
+function showPickerStep(step, changes = {}) {
+  Object.assign(picker, changes, { step });
+  renderPicker();
 }
 
-function normalizeCurrentReference() {
-  const current = { bookId: state.bookId, chapter: state.chapter, verse: state.verse };
-  if (hasVerse(state.version, current)) {
-    return;
-  }
-
-  const chapters = availableChapters();
-  if (!chapters.length) {
-    const firstRef = firstReferenceForVersion();
-    state.bookId = firstRef.bookId;
-    state.chapter = firstRef.chapter;
-    state.verse = firstRef.verse;
-    return;
-  }
-
-  if (!chapters.includes(state.chapter)) {
-    state.chapter = chapters[0];
-  }
-
-  const verses = availableVerses();
-  if (!verses.includes(state.verse)) {
-    state.verse = firstAvailableVerse();
-  }
+function finishPicking(verse) {
+  elements.picker.close();
+  goTo({ bookId: picker.bookId, chapter: picker.chapter, verse });
 }
 
-function syncPassageLanguage() {
-  const language = currentVersion().language;
-  elements.passageRegion.lang = language;
-  elements.bookName.lang = language;
-  elements.reference.lang = language;
-  elements.verseText.lang = language;
+function changeVersion(version) {
+  stopListening();
+  state.version = version;
+  render();
+  renderPicker();
 }
 
-function renderPassage() {
-  normalizeCurrentReference();
-  syncSelectors();
-  syncPassageLanguage();
+function renderBookStep() {
+  const halves = createElement("div", "halves");
+  halves.append(
+    toggleButton("구약", !picker.isNewTestament, () => showPickerStep("book", { isNewTestament: false })),
+    toggleButton("신약", picker.isNewTestament, () => showPickerStep("book", { isNewTestament: true }))
+  );
 
-  elements.bookName.textContent = getBookName();
-  elements.reference.textContent = referenceForDisplay();
-  elements.verseText.textContent = getVerseText();
-  elements.verseText.style.fontSize = `${baseFontSize * state.fontScale}px`;
+  const books = picker.isNewTestament
+    ? bible.books.slice(OLD_TESTAMENT_BOOKS)
+    : bible.books.slice(0, OLD_TESTAMENT_BOOKS);
+
+  const languages = createElement("div", "languages");
+  languages.append(
+    ...Object.entries(bible.versions).map(([version, info]) =>
+      toggleButton(info.language === "ko" ? "한국어로 읽기" : "영어로 읽기", version === state.version, () =>
+        changeVersion(version)
+      )
+    )
+  );
+
+  elements.pickerTitle.textContent = "어디를 읽을까요?";
+  elements.pickerBody.append(
+    halves,
+    choices(
+      books.map((book) =>
+        choiceButton(bookName(book.id), book.id === state.bookId, () => {
+          const chapters = chapterNumbers(book.id);
+          if (chapters.length === 1) {
+            showPickerStep("verse", { bookId: book.id, chapter: chapters[0] });
+          } else {
+            showPickerStep("chapter", { bookId: book.id });
+          }
+        })
+      )
+    ),
+    languages,
+    createElement("p", "source", `${bible.versions[state.version].label} (${bible.versions[state.version].source})`)
+  );
 }
 
-function setReference(ref) {
-  cancelSpeechQueue({ confirmCancel: true });
-  state.bookId = ref.bookId;
-  state.chapter = String(ref.chapter);
-  state.verse = String(ref.verse);
-  saveCurrentLocation();
-  renderPassage();
+function renderChapterStep() {
+  elements.pickerTitle.textContent = `${bookName(picker.bookId)} 몇 ${chapterUnit(picker.bookId)}?`;
+  elements.pickerBody.append(
+    choices(
+      chapterNumbers(picker.bookId).map((chapter) =>
+        choiceButton(chapter, picker.bookId === state.bookId && chapter === state.chapter, () =>
+          showPickerStep("verse", { chapter })
+        )
+      ),
+      true
+    )
+  );
 }
 
-function move(delta) {
-  const refs = refsForVersion();
-  const index = Math.max(currentFlatIndex(), 0);
-  const nextIndex = (index + delta + refs.length) % refs.length;
-  setReference(refs[nextIndex]);
+function renderVerseStep() {
+  const verses = versesOf(picker.bookId, picker.chapter);
+  const isCurrentChapter = picker.bookId === state.bookId && picker.chapter === state.chapter;
+  const fromStart = choiceButton("처음부터 읽기", false, () => finishPicking(verses[0].number));
+  fromStart.classList.add("key-main", "from-start");
+
+  elements.pickerTitle.textContent = `${chapterLabel(picker.bookId, picker.chapter)} 몇 절?`;
+  elements.pickerBody.append(
+    fromStart,
+    choices(
+      verses.map((entry) =>
+        choiceButton(verseLabel(entry), isCurrentChapter && entry.number === state.verse, () =>
+          finishPicking(entry.number)
+        )
+      ),
+      true
+    )
+  );
 }
 
-function setFontScale(delta) {
-  state.fontScale = clamp(Number((state.fontScale + delta).toFixed(2)), 0.75, 1.45);
-  renderPassage();
+function renderPicker() {
+  elements.pickerBody.replaceChildren();
+  elements.pickerBack.hidden = picker.step === "book";
+  ({ book: renderBookStep, chapter: renderChapterStep, verse: renderVerseStep })[picker.step]();
+
+  elements.pickerBody.scrollTop = 0;
+  elements.pickerBody.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
 }
 
-function shouldIgnoreGlobalShortcut(event) {
-  const target = event.target;
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-
-  return ["BUTTON", "INPUT", "SELECT", "TEXTAREA"].includes(target.tagName) || target.isContentEditable;
+function goBackInPicker() {
+  const hasChapterStep = chapterNumbers(picker.bookId).length > 1;
+  showPickerStep(picker.step === "verse" && hasChapterStep ? "chapter" : "book");
 }
+
+function openPicker() {
+  stopListening();
+  render();
+  elements.picker.showModal();
+  showPickerStep("book", {
+    isNewTestament: bible.books.indexOf(getBook()) >= OLD_TESTAMENT_BOOKS
+  });
+}
+
+/* ---------- 시작 ---------- */
 
 function bindEvents() {
   elements.prevButton.addEventListener("click", () => move(-1));
   elements.nextButton.addEventListener("click", () => move(1));
-  elements.smallerButton.addEventListener("click", () => setFontScale(-0.1));
-  elements.largerButton.addEventListener("click", () => setFontScale(0.1));
+  elements.smallerButton.addEventListener("click", () => changeScale(-1));
+  elements.largerButton.addEventListener("click", () => changeScale(1));
+  elements.listenButton.addEventListener("click", toggleListening);
+  elements.whereButton.addEventListener("click", openPicker);
+  elements.pickerClose.addEventListener("click", () => elements.picker.close());
+  elements.pickerBack.addEventListener("click", goBackInPicker);
+  elements.reader.addEventListener("scroll", updateMoreLine, { passive: true });
 
-  elements.versionSelect.addEventListener("change", (event) => {
-    cancelSpeechQueue({ confirmCancel: true });
-    saveCurrentLocation();
-    state.version = event.target.value;
-    restoreLocationForVersion(state.version);
-    renderPassage();
+  elements.page.addEventListener("click", (event) => {
+    const verse = event.target.closest(".verse");
+    if (verse && verse.dataset.verse !== state.verse) {
+      goTo({ verse: verse.dataset.verse });
+    }
   });
 
-  elements.bookSelect.addEventListener("change", (event) => {
-    cancelSpeechQueue({ confirmCancel: true });
-    state.bookId = event.target.value;
-    state.chapter = availableChapters()[0];
-    state.verse = firstAvailableVerse();
-    saveCurrentLocation();
-    renderPassage();
+  window.addEventListener("resize", () => {
+    scrollToCurrentVerse();
+    updateMoreLine();
   });
 
-  elements.chapterSelect.addEventListener("change", (event) => {
-    cancelSpeechQueue({ confirmCancel: true });
-    state.chapter = event.target.value;
-    state.verse = firstAvailableVerse();
-    saveCurrentLocation();
-    renderPassage();
-  });
-
-  elements.verseSelect.addEventListener("change", (event) => {
-    cancelSpeechQueue({ confirmCancel: true });
-    state.verse = event.target.value;
-    saveCurrentLocation();
-    renderPassage();
-  });
-
-  elements.playButton.addEventListener("click", playSpeech);
-  elements.pauseButton.addEventListener("click", pauseSpeech);
-  elements.stopButton.addEventListener("click", stopSpeech);
+  window.addEventListener("pagehide", stopListening);
 
   window.addEventListener("keydown", (event) => {
-    if (shouldIgnoreGlobalShortcut(event)) {
+    if (elements.picker.open || event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
-
-    if (event.key === "ArrowLeft") {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
-      move(-1);
-    }
-
-    if (event.key === "ArrowRight") {
-      event.preventDefault();
-      move(1);
+      move(event.key === "ArrowLeft" ? -1 : 1);
     }
   });
 }
 
 function init() {
-  if (!canSpeak) {
-    elements.playButton.disabled = true;
-    elements.pauseButton.disabled = true;
-    elements.stopButton.disabled = true;
-  } else {
-    refreshVoiceCache();
-    window.speechSynthesis.addEventListener("voiceschanged", refreshVoiceCache);
-  }
-
+  elements.listenButton.disabled = !canSpeak;
+  restoreState();
   bindEvents();
-  renderPassage();
+  render();
+
+  // 글꼴이 늦게 도착하면 줄 수가 달라지므로 자리를 다시 맞춘다.
+  document.fonts?.addEventListener("loadingdone", () => {
+    scrollToCurrentVerse();
+    updateMoreLine();
+  });
 }
 
 init();
