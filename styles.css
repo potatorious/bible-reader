@@ -50,7 +50,10 @@ button {
 }
 
 .visually-hidden {
-  position: absolute;
+  /* 화면 아래로 밀려나 바깥 스크롤을 만들지 않도록 위에 고정한다 */
+  position: fixed;
+  top: 0;
+  left: 0;
   width: 1px;
   height: 1px;
   margin: 0;
@@ -164,8 +167,8 @@ button {
 .page {
   max-width: calc(var(--text) * 21 + 96px);
   margin: 0 auto;
-  /* 마지막 절도 맨 위까지 올라올 수 있는 여백 */
-  padding: 16px 16px 85vh;
+  /* 장 끝쪽 절에서는 app.js의 fitBottomSpace가 아래 여백을 늘린다 */
+  padding: 16px 16px 40px;
   font-family: var(--myeongjo);
   font-size: var(--text);
   font-weight: 600;

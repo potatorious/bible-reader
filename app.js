@@ -208,8 +208,24 @@ function currentVerseElement() {
   return elements.page.querySelector(".is-current");
 }
 
+// 장 끝쪽 절도 맨 위까지 올라올 수 있게, 모자란 만큼만 아래 여백을 더한다.
+function fitBottomSpace() {
+  const { reader, page } = elements;
+  page.style.paddingBottom = "";
+  if (verseIndex() === 0) {
+    return;
+  }
+  const verseTop = currentVerseElement().getBoundingClientRect().top;
+  const contentBottom = page.lastElementChild.getBoundingClientRect().bottom;
+  const needed = Math.ceil(reader.clientHeight - READING_TOP - (contentBottom - verseTop));
+  if (needed > parseFloat(getComputedStyle(page).paddingBottom)) {
+    page.style.paddingBottom = `${needed}px`;
+  }
+}
+
 function scrollToCurrentVerse() {
   const { reader } = elements;
+  fitBottomSpace();
   if (verseIndex() === 0) {
     reader.scrollTop = 0; // 첫 절은 장 제목과 함께 보여 준다.
     return;
