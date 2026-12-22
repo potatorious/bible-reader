@@ -250,7 +250,7 @@ button {
 
 /* 읽을 곳 고르기 */
 .picker {
-  width: min(880px, 100vw);
+  width: min(1000px, 100vw);
   max-width: none;
   height: min(860px, 100dvh);
   max-height: none;
@@ -290,13 +290,14 @@ button {
 }
 
 .picker-body {
+  container-type: inline-size;
   overflow-y: auto;
   padding: 0 24px 32px;
 }
 
 .choices {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(222px, 1fr)); /* 1 Thessalonians가 한 줄에 들어가는 폭 */
   gap: 10px;
 }
 
@@ -398,12 +399,20 @@ button {
   }
 
   .choices {
-    grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+    /* 많아야 두 칸. 아주 좁으면 한 칸 */
+    grid-template-columns: repeat(auto-fill, minmax(max(158px, 34%), 1fr));
   }
 
   .choices .key {
     padding-inline: 14px;
     font-size: 22px;
+  }
+
+  /* 영어 책 이름은 길어서 칸 폭에 맞춰 조금 줄인다 */
+  .choices[lang="en"] .key {
+    padding-inline: 10px;
+    font-size: 18px;
+    font-size: clamp(18px, 5.2cqi, 22px);
   }
 
   .choices.is-numbers {

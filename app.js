@@ -471,6 +471,20 @@ function renderBookStep() {
     ? bible.books.slice(OLD_TESTAMENT_BOOKS)
     : bible.books.slice(0, OLD_TESTAMENT_BOOKS);
 
+  const bookList = choices(
+    books.map((book) =>
+      choiceButton(bookName(book.id), book.id === state.bookId, () => {
+        const chapters = chapterNumbers(book.id);
+        if (chapters.length === 1) {
+          showPickerStep("verse", { bookId: book.id, chapter: chapters[0] });
+        } else {
+          showPickerStep("chapter", { bookId: book.id });
+        }
+      })
+    )
+  );
+  bookList.lang = bible.versions[state.version].language;
+
   const languages = createElement("div", "languages");
   languages.append(
     ...Object.entries(bible.versions).map(([version, info]) =>
@@ -483,18 +497,7 @@ function renderBookStep() {
   elements.pickerTitle.textContent = "어디를 읽을까요?";
   elements.pickerBody.append(
     halves,
-    choices(
-      books.map((book) =>
-        choiceButton(bookName(book.id), book.id === state.bookId, () => {
-          const chapters = chapterNumbers(book.id);
-          if (chapters.length === 1) {
-            showPickerStep("verse", { bookId: book.id, chapter: chapters[0] });
-          } else {
-            showPickerStep("chapter", { bookId: book.id });
-          }
-        })
-      )
-    ),
+    bookList,
     languages,
     createElement("p", "source", `${bible.versions[state.version].label} (${bible.versions[state.version].source})`)
   );
