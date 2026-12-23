@@ -8,7 +8,11 @@ const STORAGE_KEY = "bible-reader";
 const RECORDS_KEY = "bible-reader-records";
 const SCALES = [0.8, 1, 1.2, 1.45, 1.75];
 const DEFAULT_SCALE_INDEX = 1;
-const THEMES = { light: "밝은 화면", dark: "어두운 화면", auto: "기기 설정대로" };
+const THEMES = { light: "밝게", dark: "어둡게", auto: "기기대로" };
+const SPEEDS = { slow: 0.65, normal: 0.75, fast: 0.9 };
+const SPEED_NAMES = { slow: "천천히", normal: "보통", fast: "빠르게" };
+const PAUSE_AFTER_TITLE = 1000; // 제목과 말씀 사이의 쉼(ms)
+const PAUSE_BETWEEN_VERSES = 600; // 절과 절 사이의 쉼(ms)
 const READING_TOP = 12; // 지금 절이 놓이는 높이(px). 절이 바뀌어도 눈은 같은 자리를 본다.
 const OLD_TESTAMENT_BOOKS = 39;
 
@@ -18,13 +22,14 @@ const state = {
   chapter: "1",
   verse: "1",
   scaleIndex: DEFAULT_SCALE_INDEX,
-  theme: "auto"
+  theme: "auto",
+  speed: "normal"
 };
 
 const elements = {
   whereButton: document.querySelector("#where-button"),
-  smallerButton: document.querySelector("#smaller-button"),
-  largerButton: document.querySelector("#larger-button"),
+  bookmarkButton: document.querySelector("#bookmark-button"),
+  settingsButton: document.querySelector("#settings-button"),
   reader: document.querySelector("#reader"),
   page: document.querySelector("#page"),
   prevButton: document.querySelector("#prev-button"),
@@ -35,7 +40,10 @@ const elements = {
   pickerTitle: document.querySelector("#picker-title"),
   pickerBack: document.querySelector("#picker-back"),
   pickerClose: document.querySelector("#picker-close"),
-  pickerBody: document.querySelector("#picker-body")
+  pickerBody: document.querySelector("#picker-body"),
+  settings: document.querySelector("#settings"),
+  settingsClose: document.querySelector("#settings-close"),
+  settingsBody: document.querySelector("#settings-body")
 };
 
 Object.entries(elements).forEach(([name, element]) => {
@@ -107,10 +115,6 @@ function referenceLabel(reference = state) {
   const chapter = chapterLabel(reference.bookId, reference.chapter);
   const verse = verseLabel(findVerse(reference));
   return isKorean() ? `${chapter} ${verse}절` : `${chapter}:${verse}`;
-}
-
-function currentText() {
-  return versesOf()[verseIndex()].text;
 }
 
 // "(없음)"만 있는 절은 안내를 대신 읽어 준다.
@@ -193,6 +197,9 @@ function restoreState() {
   }
   if (Object.hasOwn(THEMES, saved.theme)) {
     state.theme = saved.theme;
+  }
+  if (Object.hasOwn(SPEEDS, saved.speed)) {
+    state.speed = saved.speed;
   }
 }
 
@@ -294,6 +301,43 @@ function renderChapter() {
     }
     page.append(verse);
   });
+
+  page.append(chapterEnd());
+}
+
+// 장 끝: 다 읽었다는 표시는 말없이 하지 않고 읽는 사람이 직접 누른다.
+function chapterEnd() {
+  const end = createElement("div", "chapter-end");
+  end.lang = "ko";
+  const button = createElement("button", "key read-button");
+  button.type = "button";
+  button.addEventListener("click", () => {
+    setRead(state.bookId, state.chapter, !isRead(state.bookId, state.chapter));
+    renderMarks();
+  });
+  end.append(createElement("p", "", `${chapterLabel()} 끝`), button);
+  return end;
+}
+
+// 책갈피와 읽은 표시만 다시 그린다. 보던 자리는 움직이지 않는다.
+function renderMarks() {
+  const { page, bookmarkButton } = elements;
+  page.querySelectorAll(".verse").forEach((verse) => {
+    verse.classList.toggle(
+      "is-bookmarked",
+      isBookmarked({ bookId: state.bookId, chapter: state.chapter, verse: verse.dataset.verse })
+    );
+  });
+
+  const marked = isBookmarked(state);
+  bookmarkButton.textContent = marked ? "꽂음" : "책갈피";
+  bookmarkButton.classList.toggle("is-marked", marked);
+  bookmarkButton.setAttribute("aria-label", `${referenceLabel()}에 책갈피 ${marked ? "빼기" : "꽂기"}`);
+
+  const read = isRead(state.bookId, state.chapter);
+  const readButton = page.querySelector(".read-button");
+  readButton.textContent = read ? "✓ 다 읽음" : "다 읽었어요";
+  readButton.setAttribute("aria-pressed", String(read));
 }
 
 function currentVerseElement() {
@@ -326,23 +370,49 @@ function scrollToCurrentVerse() {
   reader.scrollTop += offset - READING_TOP;
 }
 
+// 손으로 내려 읽어서 지금 절이 화면 밖으로 나가면, 보고 있는 절을 지금 절로 삼는다.
+// 그 절은 보이던 자리에 그대로 둔다.
+function followReading() {
+  if (isListening) {
+    return;
+  }
+  const { reader, page } = elements;
+  const view = reader.getBoundingClientRect();
+  const current = currentVerseElement().getBoundingClientRect();
+  if (current.bottom > view.top + READING_TOP && current.top < view.bottom - READING_TOP) {
+    return;
+  }
+
+  const verses = [...page.querySelectorAll(".verse")];
+  const seen = verses.filter((verse) => {
+    const box = verse.getBoundingClientRect();
+    return box.bottom > view.top + READING_TOP && box.top < view.bottom - READING_TOP;
+  });
+  const target = seen.find((verse) => verse.getBoundingClientRect().top >= view.top) || seen[0];
+  if (!target) {
+    return;
+  }
+
+  const before = target.getBoundingClientRect().top;
+  state.verse = target.dataset.verse;
+  renderReference();
+  fitBottomSpace();
+  reader.scrollTop += target.getBoundingClientRect().top - before;
+  updateMoreLine();
+  saveState();
+}
+
 function updateMoreLine() {
   const { reader, page } = elements;
   const contentBottom = page.lastElementChild.getBoundingClientRect().bottom;
   reader.classList.toggle("has-more", contentBottom > reader.getBoundingClientRect().bottom + 4);
 }
 
-function render() {
-  normalizeReference();
-  renderChapter();
-
+// 지금 절이 바뀔 때 달라지는 표시. 화면을 움직이지는 않는다.
+function renderReference() {
   elements.page.querySelectorAll(".verse").forEach((verse) => {
     const isCurrent = verse.dataset.verse === state.verse;
     verse.classList.toggle("is-current", isCurrent);
-    verse.classList.toggle(
-      "is-bookmarked",
-      isBookmarked({ bookId: state.bookId, chapter: state.chapter, verse: verse.dataset.verse })
-    );
     if (isCurrent) {
       verse.setAttribute("aria-current", "true");
     } else {
@@ -350,15 +420,30 @@ function render() {
     }
   });
 
-  document.documentElement.style.setProperty("--scale", SCALES[state.scaleIndex]);
-  elements.page.classList.toggle("is-listening", isListening);
   elements.whereButton.textContent = referenceLabel();
   elements.whereButton.setAttribute("aria-label", `${referenceLabel()}, 다른 곳 고르기`);
-  elements.listenButton.textContent = isListening ? "멈춤" : "듣기";
   elements.prevButton.disabled = !neighborReference(-1);
   elements.nextButton.disabled = !neighborReference(1);
-  elements.smallerButton.disabled = state.scaleIndex === 0;
-  elements.largerButton.disabled = state.scaleIndex === SCALES.length - 1;
+  elements.nextButton.textContent = nextLabel();
+  renderMarks();
+}
+
+function nextLabel() {
+  const next = neighborReference(1);
+  if (!next || (next.bookId === state.bookId && next.chapter === state.chapter)) {
+    return "다음 절";
+  }
+  return next.bookId === state.bookId ? `다음 ${chapterUnit()}` : "다음 책";
+}
+
+function render() {
+  normalizeReference();
+  renderChapter();
+  renderReference();
+
+  document.documentElement.style.setProperty("--scale", SCALES[state.scaleIndex]);
+  elements.page.classList.toggle("is-listening", isListening);
+  elements.listenButton.textContent = isListening ? "멈춤" : "듣기";
 
   scrollToCurrentVerse();
   updateMoreLine();
@@ -372,27 +457,20 @@ function goTo(reference) {
   elements.announcer.textContent = `${referenceLabel()}. ${spokenText()}`;
 }
 
+// 손으로 내린 직후에 누르면 아직 지금 절이 옮겨지지 않았을 수 있어, 버튼마다 먼저 맞춘다.
 function move(delta) {
+  followReading();
   const reference = neighborReference(delta);
-  if (!reference) {
-    return;
-  }
-
-  // 마지막 절에서 다음 장으로 넘어가면 그 장을 다 읽은 것으로 본다.
-  if (delta > 0 && (reference.bookId !== state.bookId || reference.chapter !== state.chapter)) {
-    setRead(state.bookId, state.chapter, true);
-  }
-  goTo(reference);
-
-  // 성경의 맨 끝 절은 더 넘어갈 곳이 없으므로 닿았을 때 표시한다.
-  if (delta > 0 && !neighborReference(1)) {
-    setRead(state.bookId, state.chapter, true);
+  if (reference) {
+    goTo(reference);
   }
 }
 
-function changeScale(delta) {
-  state.scaleIndex = Math.min(Math.max(state.scaleIndex + delta, 0), SCALES.length - 1);
-  render();
+function markHere() {
+  followReading();
+  toggleBookmark(state);
+  renderMarks();
+  elements.announcer.textContent = `${referenceLabel()} 책갈피를 ${isBookmarked(state) ? "꽂았습니다" : "뺐습니다"}.`;
 }
 
 /* ---------- 듣기 ---------- */
@@ -420,10 +498,15 @@ function numberToSinoKorean(value) {
   return `${spoken}${sinoKoreanDigits[remaining]}`;
 }
 
+// 장 처음부터 들을 때는 "시편 이십삼 편"까지만 읽는다.
 function spokenReference() {
-  return isKorean()
-    ? `${bookName()} ${numberToSinoKorean(state.chapter)} ${chapterUnit()} ${numberToSinoKorean(state.verse)} 절. `
-    : `${bookName()} chapter ${state.chapter} verse ${state.verse}. `;
+  const isStart = verseIndex() === 0;
+  if (isKorean()) {
+    const chapter = `${bookName()} ${numberToSinoKorean(state.chapter)} ${chapterUnit()}`;
+    return isStart ? `${chapter}.` : `${chapter} ${numberToSinoKorean(state.verse)} 절.`;
+  }
+  const chapter = `${bookName()} chapter ${state.chapter}`;
+  return isStart ? `${chapter}.` : `${chapter} verse ${state.verse}.`;
 }
 
 function preferredVoice(language) {
@@ -453,47 +536,59 @@ function followSpeech(ratio) {
   }
 }
 
-function speakCurrentVerse({ withReference }) {
-  const runId = ++speechRunId;
-  const intro = withReference ? spokenReference() : "";
-  const text = spokenText();
+// 한 덩어리를 읽는다. 그사이 멈추거나 다른 것을 읽기 시작했으면 이어지는 일은 하지 않는다.
+function speak(text, { onEnd, onError = onEnd, onProgress }) {
+  const runId = speechRunId;
   const language = isKorean() ? "ko-KR" : "en-US";
-  const utterance = new SpeechSynthesisUtterance(intro + text);
+  const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = language;
   utterance.voice = preferredVoice(language);
-  utterance.rate = 0.75;
+  utterance.rate = SPEEDS[state.speed];
 
-  utterance.onboundary = (event) => {
+  const ifCurrent = (action) => (event) => {
     if (runId === speechRunId) {
-      followSpeech(Math.max(0, event.charIndex - intro.length) / text.length);
+      action?.(event);
     }
   };
-
-  utterance.onend = () => {
-    if (runId !== speechRunId) {
-      return;
-    }
-    const nextVerse = versesOf()[verseIndex() + 1];
-    if (nextVerse) {
-      state.verse = nextVerse.number;
-      render();
-      speakCurrentVerse({ withReference: false });
-    } else {
-      setRead(state.bookId, state.chapter, true);
-      stopListening();
-      render();
-    }
-  };
-
-  utterance.onerror = () => {
-    if (runId === speechRunId) {
-      stopListening();
-      render();
-    }
-  };
+  utterance.onboundary = ifCurrent((event) => onProgress?.(event.charIndex / text.length));
+  utterance.onend = ifCurrent(onEnd);
+  utterance.onerror = ifCurrent(onError);
 
   currentUtterance = utterance;
   window.speechSynthesis.speak(utterance);
+}
+
+function afterPause(milliseconds, action) {
+  const runId = speechRunId;
+  window.setTimeout(() => {
+    if (runId === speechRunId) {
+      action();
+    }
+  }, milliseconds);
+}
+
+function finishListening() {
+  stopListening();
+  render();
+}
+
+function speakCurrentVerse() {
+  speak(spokenText(), {
+    onProgress: followSpeech,
+    onError: finishListening,
+    onEnd: () => {
+      const nextVerse = versesOf()[verseIndex() + 1];
+      if (nextVerse) {
+        // 눈이 먼저 옮겨 가도록 다음 절을 보여 주고 나서 쉰다.
+        state.verse = nextVerse.number;
+        render();
+        afterPause(PAUSE_BETWEEN_VERSES, speakCurrentVerse);
+      } else {
+        finishListening();
+        elements.page.querySelector(".chapter-end").scrollIntoView({ block: "nearest" });
+      }
+    }
+  });
 }
 
 function stopListening() {
@@ -513,21 +608,23 @@ function toggleListening() {
     return;
   }
 
+  followReading();
   isListening = true;
   render();
   window.speechSynthesis.cancel();
-  const runId = ++speechRunId;
+  speechRunId += 1;
   // 멈춘 직후 바로 말하면 무시하는 브라우저가 있어 한 박자 쉰다.
-  window.setTimeout(() => {
-    if (runId === speechRunId) {
-      speakCurrentVerse({ withReference: true });
-    }
-  }, 0);
+  afterPause(0, () => {
+    speak(spokenReference(), {
+      onEnd: () => afterPause(PAUSE_AFTER_TITLE, speakCurrentVerse),
+      onError: finishListening
+    });
+  });
 }
 
 /* ---------- 읽을 곳 고르기 ---------- */
 
-const picker = { step: "book", bookId: "", chapter: "", section: "old" };
+const picker = { step: "book", bookId: "", chapter: "", section: "old", bookmarks: [] };
 
 function choiceButton(label, isCurrent, onClick) {
   const button = createElement("button", "key", label);
@@ -552,34 +649,13 @@ function choices(buttons, isNumbers = false) {
 }
 
 function showPickerStep(step, changes = {}) {
-  Object.assign(picker, changes, { step });
+  Object.assign(picker, changes, { step, bookmarks: [...records.bookmarks] });
   renderPicker();
-}
-
-// 표시만 바꿀 때는 보던 자리를 그대로 둔다.
-function refreshPicker() {
-  const { scrollTop } = elements.pickerBody;
-  render();
-  renderPicker();
-  elements.pickerBody.scrollTop = scrollTop;
 }
 
 function finishPicking(verse) {
   elements.picker.close();
   goTo({ bookId: picker.bookId, chapter: picker.chapter, verse });
-}
-
-function changeVersion(version) {
-  stopListening();
-  state.version = version;
-  render();
-  renderPicker();
-}
-
-function changeTheme(theme) {
-  state.theme = theme;
-  applyTheme(theme);
-  refreshPicker();
 }
 
 function bookButton(book) {
@@ -605,25 +681,17 @@ function bookButton(book) {
   return button;
 }
 
+// 목록에서 뺀 책갈피는 창을 닫거나 다른 목록을 볼 때까지 남겨 두어 다시 꽂을 수 있게 한다.
 function renderBookmarks() {
-  const here = isBookmarked(state);
-  const toggleHere = choiceButton(`${referenceLabel()}에 책갈피 ${here ? "빼기" : "꽂기"}`, false, () => {
-    toggleBookmark(state);
-    refreshPicker();
-  });
-  toggleHere.classList.add("from-start");
-  if (!here) {
-    toggleHere.classList.add("key-main");
-  }
-  elements.pickerBody.append(toggleHere);
-
-  if (records.bookmarks.length === 0) {
-    elements.pickerBody.append(createElement("p", "hint", "아직 꽂아 둔 책갈피가 없습니다."));
+  if (picker.bookmarks.length === 0) {
+    elements.pickerBody.append(
+      createElement("p", "hint", "아직 꽂아 둔 책갈피가 없습니다. 말씀을 읽다가 화면 위의 ‘책갈피’를 누르면 여기에 모입니다.")
+    );
     return;
   }
 
   const list = createElement("ul", "bookmarks");
-  records.bookmarks.forEach((mark) => {
+  picker.bookmarks.forEach((mark) => {
     const label = referenceLabel(mark);
     const open = choiceButton(label, false, () => {
       elements.picker.close();
@@ -631,14 +699,21 @@ function renderBookmarks() {
     });
     open.append(createElement("span", "preview", findVerse(mark).text));
 
-    const remove = choiceButton("빼기", false, () => {
+    const toggle = choiceButton("", false, () => {
       toggleBookmark(mark);
-      refreshPicker();
+      renderMarks();
+      showToggle();
     });
-    remove.setAttribute("aria-label", `${label} 책갈피 빼기`);
+    const showToggle = () => {
+      const marked = isBookmarked(mark);
+      toggle.textContent = marked ? "빼기" : "다시 꽂기";
+      toggle.setAttribute("aria-label", `${label} 책갈피 ${toggle.textContent}`);
+      open.classList.toggle("is-removed", !marked);
+    };
+    showToggle();
 
     const item = createElement("li");
-    item.append(open, remove);
+    item.append(open, toggle);
     list.append(item);
   });
   elements.pickerBody.append(list);
@@ -666,36 +741,14 @@ function renderBookStep() {
   const bookList = choices(books.map(bookButton));
   bookList.lang = bible.versions[state.version].language;
 
-  const languages = createElement("div", "languages");
-  languages.append(
-    ...Object.entries(bible.versions).map(([version, info]) =>
-      toggleButton(info.language === "ko" ? "한국어로 읽기" : "영어로 읽기", version === state.version, () =>
-        changeVersion(version)
-      )
-    )
-  );
-
-  const themes = createElement("div", "languages");
-  themes.append(
-    ...Object.entries(THEMES).map(([theme, label]) =>
-      toggleButton(label, theme === state.theme, () => changeTheme(theme))
-    )
-  );
-
-  elements.pickerBody.append(
-    halves,
-    bookList,
-    languages,
-    themes,
-    createElement("p", "source", `${bible.versions[state.version].label} (${bible.versions[state.version].source})`)
-  );
+  elements.pickerBody.append(halves, bookList);
 }
 
 function renderChapterStep() {
   elements.pickerTitle.textContent = `${bookName(picker.bookId)} 몇 ${chapterUnit(picker.bookId)}?`;
   const unit = chapterUnit(picker.bookId);
   elements.pickerBody.append(
-    createElement("p", "hint", `끝까지 읽은 ${unit}에는 ✓가 표시됩니다.`),
+    createElement("p", "hint", `‘다 읽었어요’를 누른 ${unit}에는 ✓가 붙습니다.`),
     choices(
       chapterNumbers(picker.bookId).map((chapter) => {
         const button = choiceButton(chapter, picker.bookId === state.bookId && chapter === state.chapter, () =>
@@ -718,13 +771,6 @@ function renderVerseStep() {
   const fromStart = choiceButton("처음부터 읽기", false, () => finishPicking(verses[0].number));
   fromStart.classList.add("key-main", "from-start");
 
-  const read = isRead(picker.bookId, picker.chapter);
-  const readToggle = choiceButton(read ? "✓ 읽은 표시 지우기" : "다 읽었다고 표시하기", false, () => {
-    setRead(picker.bookId, picker.chapter, !read);
-    refreshPicker();
-  });
-  readToggle.classList.add("read-toggle");
-
   elements.pickerTitle.textContent = `${chapterLabel(picker.bookId, picker.chapter)} 몇 절?`;
   elements.pickerBody.append(
     fromStart,
@@ -735,8 +781,7 @@ function renderVerseStep() {
         )
       ),
       true
-    ),
-    readToggle
+    )
   );
 }
 
@@ -756,6 +801,7 @@ function goBackInPicker() {
 
 function openPicker() {
   stopListening();
+  followReading();
   render();
   elements.picker.showModal();
   showPickerStep("book", {
@@ -763,18 +809,151 @@ function openPicker() {
   });
 }
 
+/* ---------- 설정 ---------- */
+
+function settingsGroup(title, ...content) {
+  const group = createElement("section", "settings-group");
+  group.append(createElement("h3", "", title), ...content);
+  return group;
+}
+
+function optionButtons(names, selected, onSelect) {
+  const options = createElement("div", "options");
+  Object.entries(names).forEach(([value, label]) => {
+    const button = toggleButton(label, value === selected, () => {
+      options.querySelectorAll(".key").forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
+      onSelect(value);
+    });
+    options.append(button);
+  });
+  return options;
+}
+
+function sampleText() {
+  return versesOf("GEN", "1")[0].text;
+}
+
+function renderSettings() {
+  const sample = createElement("p", "sample");
+  const source = createElement("p", "source");
+  const showVersion = () => {
+    const { label, source: origin, language } = bible.versions[state.version];
+    sample.textContent = sampleText();
+    sample.lang = language;
+    source.textContent = `${label} (${origin})`;
+  };
+  showVersion();
+
+  const sizes = createElement("div", "options");
+  const changeScale = (delta) => {
+    state.scaleIndex = Math.min(Math.max(state.scaleIndex + delta, 0), SCALES.length - 1);
+    render();
+    showLimits();
+  };
+  const smaller = choiceButton("작게", false, () => changeScale(-1));
+  const larger = choiceButton("크게", false, () => changeScale(1));
+  const showLimits = () => {
+    smaller.disabled = state.scaleIndex === 0;
+    larger.disabled = state.scaleIndex === SCALES.length - 1;
+  };
+  showLimits();
+  sizes.append(smaller, larger);
+
+  const speeds = optionButtons(SPEED_NAMES, state.speed, (speed) => {
+    state.speed = speed;
+    saveState();
+    window.speechSynthesis.cancel();
+    speechRunId += 1;
+    afterPause(0, () => speak(sampleText(), {}));
+  });
+
+  const themes = optionButtons(THEMES, state.theme, (theme) => {
+    state.theme = theme;
+    applyTheme(theme);
+    saveState();
+  });
+
+  const versionNames = Object.fromEntries(
+    Object.entries(bible.versions).map(([version, { language }]) => [version, language === "ko" ? "한국어" : "영어"])
+  );
+  const versions = optionButtons(versionNames, state.version, (version) => {
+    state.version = version;
+    render();
+    showVersion();
+  });
+
+  elements.settingsBody.replaceChildren(
+    settingsGroup("글자 크기", sizes, sample),
+    ...(canSpeak
+      ? [settingsGroup("듣기 빠르기", createElement("p", "hint", "누르면 그 빠르기로 들려 드립니다."), speeds)]
+      : []),
+    settingsGroup("화면 밝기", themes),
+    settingsGroup("성경 말씀", versions, source)
+  );
+}
+
+function openSettings() {
+  stopListening();
+  followReading();
+  render();
+  renderSettings();
+  elements.settings.showModal();
+  elements.settingsBody.scrollTop = 0;
+}
+
+// 빠르기를 들려 주던 소리도 창과 함께 멈춘다. 그사이 본문 듣기를 시작했으면 건드리지 않는다.
+function stopSample() {
+  if (canSpeak && !isListening) {
+    speechRunId += 1;
+    window.speechSynthesis.cancel();
+  }
+}
+
 /* ---------- 시작 ---------- */
+
+// 손을 떼고 화면이 멈춘 뒤에만 지금 절을 옮긴다.
+function watchReading() {
+  const { reader } = elements;
+  let timer = 0;
+  let isTouching = false;
+  const wait = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      if (!isTouching) {
+        followReading();
+      }
+    }, 250);
+  };
+  reader.addEventListener("scroll", wait, { passive: true });
+  reader.addEventListener("touchstart", () => (isTouching = true), { passive: true });
+  ["touchend", "touchcancel"].forEach((name) =>
+    reader.addEventListener(
+      name,
+      (event) => {
+        isTouching = event.touches.length > 0;
+        wait();
+      },
+      { passive: true }
+    )
+  );
+}
 
 function bindEvents() {
   elements.prevButton.addEventListener("click", () => move(-1));
   elements.nextButton.addEventListener("click", () => move(1));
-  elements.smallerButton.addEventListener("click", () => changeScale(-1));
-  elements.largerButton.addEventListener("click", () => changeScale(1));
+  elements.bookmarkButton.addEventListener("click", markHere);
+  elements.settingsButton.addEventListener("click", openSettings);
+  elements.settingsClose.addEventListener("click", () => {
+    stopSample();
+    elements.settings.close();
+  });
+  elements.settings.addEventListener("close", stopSample);
   elements.listenButton.addEventListener("click", toggleListening);
   elements.whereButton.addEventListener("click", openPicker);
   elements.pickerClose.addEventListener("click", () => elements.picker.close());
   elements.pickerBack.addEventListener("click", goBackInPicker);
   elements.reader.addEventListener("scroll", updateMoreLine, { passive: true });
+  watchReading();
 
   elements.page.addEventListener("click", (event) => {
     const verse = event.target.closest(".verse");
@@ -795,16 +974,17 @@ function bindEvents() {
   window.addEventListener("storage", (event) => {
     if (event.key === RECORDS_KEY) {
       loadRecords();
+      renderMarks();
       if (elements.picker.open) {
-        refreshPicker();
-      } else {
-        render();
+        const { scrollTop } = elements.pickerBody;
+        showPickerStep(picker.step);
+        elements.pickerBody.scrollTop = scrollTop;
       }
     }
   });
 
   window.addEventListener("keydown", (event) => {
-    if (elements.picker.open || event.altKey || event.ctrlKey || event.metaKey) {
+    if (elements.picker.open || elements.settings.open || event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {

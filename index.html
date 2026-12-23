@@ -30,10 +30,8 @@
     <main class="app">
       <header class="top">
         <button class="key where" id="where-button" type="button" aria-haspopup="dialog"></button>
-        <div class="size">
-          <button class="key" id="smaller-button" type="button" aria-label="글자 작게">작게</button>
-          <button class="key" id="larger-button" type="button" aria-label="글자 크게">크게</button>
-        </div>
+        <button class="key top-key" id="bookmark-button" type="button">책갈피</button>
+        <button class="key top-key" id="settings-button" type="button" aria-haspopup="dialog">설정</button>
       </header>
 
       <section class="reader" id="reader" tabindex="0" aria-label="성경 본문">
@@ -56,6 +54,14 @@
         <button class="key" id="picker-close" type="button">닫기</button>
       </header>
       <div class="picker-body" id="picker-body"></div>
+    </dialog>
+
+    <dialog class="picker" id="settings" aria-labelledby="settings-title">
+      <header class="picker-top">
+        <h2 id="settings-title">설정</h2>
+        <button class="key" id="settings-close" type="button">닫기</button>
+      </header>
+      <div class="picker-body" id="settings-body"></div>
     </dialog>
 
     <script src="./bible-data.js"></script>
