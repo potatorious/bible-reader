@@ -11,7 +11,7 @@ const DEFAULT_SCALE_INDEX = 1;
 const THEMES = { light: "밝게", dark: "어둡게", auto: "기기대로" };
 const SPEEDS = { slow: 0.65, normal: 0.75, fast: 0.9 };
 const SPEED_NAMES = { slow: "천천히", normal: "보통", fast: "빠르게" };
-const PAUSE_AFTER_TITLE = 1000; // 제목과 말씀 사이의 쉼(ms)
+const PAUSE_AFTER_TITLE = 700; // 제목과 말씀 사이의 쉼(ms)
 const PAUSE_BETWEEN_VERSES = 600; // 절과 절 사이의 쉼(ms)
 const READING_TOP = 12; // 지금 절이 놓이는 높이(px). 절이 바뀌어도 눈은 같은 자리를 본다.
 const OLD_TESTAMENT_BOOKS = 39;
@@ -719,7 +719,22 @@ function renderBookmarks() {
   elements.pickerBody.append(list);
 }
 
+function changeVersion(version) {
+  state.version = version;
+  render();
+  showPickerStep("book");
+}
+
 function renderBookStep() {
+  const versions = createElement("div", "halves");
+  versions.append(
+    ...Object.entries(bible.versions).map(([version, { language }]) =>
+      toggleButton(language === "ko" ? "한국어 성경" : "영어 성경", version === state.version, () =>
+        changeVersion(version)
+      )
+    )
+  );
+
   const halves = createElement("div", "halves");
   halves.append(
     ...Object.entries({ old: "구약", new: "신약", bookmarks: "책갈피" }).map(([section, label]) =>
@@ -727,9 +742,13 @@ function renderBookStep() {
     )
   );
 
+  // 목록을 내려도 언어와 구약, 신약, 책갈피는 늘 보인다.
+  const tabs = createElement("div", "tabs");
+  tabs.append(versions, halves);
+
   elements.pickerTitle.textContent = "어디를 읽을까요?";
   if (picker.section === "bookmarks") {
-    elements.pickerBody.append(halves);
+    elements.pickerBody.append(tabs);
     renderBookmarks();
     return;
   }
@@ -741,7 +760,8 @@ function renderBookStep() {
   const bookList = choices(books.map(bookButton));
   bookList.lang = bible.versions[state.version].language;
 
-  elements.pickerBody.append(halves, bookList);
+  const { label, source } = bible.versions[state.version];
+  elements.pickerBody.append(tabs, bookList, createElement("p", "source", `${label} (${source})`));
 }
 
 function renderChapterStep() {
@@ -834,16 +854,8 @@ function sampleText() {
 }
 
 function renderSettings() {
-  const sample = createElement("p", "sample");
-  const source = createElement("p", "source");
-  const showVersion = () => {
-    const { label, source: origin, language } = bible.versions[state.version];
-    sample.textContent = sampleText();
-    sample.lang = language;
-    source.textContent = `${label} (${origin})`;
-  };
-  showVersion();
-
+  const sample = createElement("p", "sample", sampleText());
+  sample.lang = bible.versions[state.version].language;
   const sizes = createElement("div", "options");
   const changeScale = (delta) => {
     state.scaleIndex = Math.min(Math.max(state.scaleIndex + delta, 0), SCALES.length - 1);
@@ -873,22 +885,12 @@ function renderSettings() {
     saveState();
   });
 
-  const versionNames = Object.fromEntries(
-    Object.entries(bible.versions).map(([version, { language }]) => [version, language === "ko" ? "한국어" : "영어"])
-  );
-  const versions = optionButtons(versionNames, state.version, (version) => {
-    state.version = version;
-    render();
-    showVersion();
-  });
-
   elements.settingsBody.replaceChildren(
     settingsGroup("글자 크기", sizes, sample),
     ...(canSpeak
       ? [settingsGroup("듣기 빠르기", createElement("p", "hint", "누르면 그 빠르기로 들려 드립니다."), speeds)]
       : []),
-    settingsGroup("화면 밝기", themes),
-    settingsGroup("성경 말씀", versions, source)
+    settingsGroup("화면 밝기", themes)
   );
 }
 
