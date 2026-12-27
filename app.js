@@ -345,8 +345,17 @@ function currentVerseElement() {
 }
 
 // 장 끝쪽 절도 맨 위까지 올라올 수 있게, 모자란 만큼만 아래 여백을 더한다.
+// 글자가 화면에 비해 크면 절 번호를 옆이 아니라 위에 둔다. 한 줄에 열한 글자가 못 들어갈 때다.
+function fitNumbers() {
+  const { reader, page } = elements;
+  const { fontSize, paddingLeft, paddingRight } = getComputedStyle(page);
+  const width = reader.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+  page.classList.toggle("is-roomy", width < parseFloat(fontSize) * 10.7);
+}
+
 function fitBottomSpace() {
   const { reader, page } = elements;
+  fitNumbers();
   page.style.paddingBottom = "";
   if (verseIndex() === 0) {
     return;
@@ -359,15 +368,34 @@ function fitBottomSpace() {
   }
 }
 
+// 지금 절을 자리에 맞춘 때의 모습. 본문 높이는 그대로인데 위치만 달라지면 읽는 분이 움직인 것이다.
+let placed = { top: 0, height: 0 };
+let hasMoved = false;
+
+function rememberPlace() {
+  const { scrollTop, scrollHeight } = elements.reader;
+  placed = { top: scrollTop, height: scrollHeight };
+  hasMoved = false;
+}
+
+function noticeMove() {
+  const { scrollTop, scrollHeight } = elements.reader;
+  if (scrollHeight === placed.height && Math.abs(scrollTop - placed.top) > 2) {
+    hasMoved = true;
+  }
+}
+
 function scrollToCurrentVerse() {
   const { reader } = elements;
   fitBottomSpace();
   if (verseIndex() === 0) {
     reader.scrollTop = 0; // 첫 절은 장 제목과 함께 보여 준다.
+    rememberPlace();
     return;
   }
   const offset = currentVerseElement().getBoundingClientRect().top - reader.getBoundingClientRect().top;
   reader.scrollTop += offset - READING_TOP;
+  rememberPlace();
 }
 
 // 손으로 내려 읽어서 지금 절이 화면 밖으로 나가면, 보고 있는 절을 지금 절로 삼는다.
@@ -393,11 +421,14 @@ function followReading() {
     return;
   }
 
-  const before = target.getBoundingClientRect().top;
+  // 장 끝까지 내렸으면 "다 읽었어요" 버튼이 밀려나지 않게 장 끝을 붙잡아 둔다.
+  const end = page.querySelector(".chapter-end");
+  const anchor = end.getBoundingClientRect().bottom <= view.bottom ? end : target;
+  const before = anchor.getBoundingClientRect().top;
   state.verse = target.dataset.verse;
   renderReference();
   fitBottomSpace();
-  reader.scrollTop += target.getBoundingClientRect().top - before;
+  reader.scrollTop += anchor.getBoundingClientRect().top - before;
   updateMoreLine();
   saveState();
 }
@@ -477,6 +508,27 @@ function markHere() {
 
 const canSpeak = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
 let isListening = false;
+let wakeLock = null;
+
+// 듣는 동안 화면이 저절로 꺼지면 소리도 끊길 수 있어 켜 둔다. 지원하지 않는 브라우저에서는 그냥 듣는다.
+async function keepScreenOn() {
+  try {
+    const lock = await navigator.wakeLock?.request("screen");
+    wakeLock?.release();
+    wakeLock = lock;
+    if (!isListening) {
+      letScreenSleep();
+    }
+  } catch {
+    // 배터리 절약 중처럼 브라우저가 거절할 때가 있다.
+  }
+}
+
+function letScreenSleep() {
+  wakeLock?.release();
+  wakeLock = null;
+}
+
 let speechRunId = 0;
 let currentUtterance = null; // 읽는 도중 사라지지 않도록 붙잡아 둔다.
 
@@ -596,6 +648,7 @@ function stopListening() {
     return;
   }
   isListening = false;
+  letScreenSleep();
   speechRunId += 1;
   currentUtterance = null;
   window.speechSynthesis.cancel();
@@ -610,6 +663,7 @@ function toggleListening() {
 
   followReading();
   isListening = true;
+  keepScreenOn();
   render();
   window.speechSynthesis.cancel();
   speechRunId += 1;
@@ -926,6 +980,7 @@ function watchReading() {
       }
     }, 250);
   };
+  reader.addEventListener("scroll", noticeMove, { passive: true });
   reader.addEventListener("scroll", wait, { passive: true });
   reader.addEventListener("touchstart", () => (isTouching = true), { passive: true });
   ["touchend", "touchcancel"].forEach((name) =>
@@ -970,6 +1025,12 @@ function bindEvents() {
   });
 
   window.addEventListener("pagehide", stopListening);
+  // 다른 앱에 다녀오면 브라우저가 화면 켜 두기를 풀어 버린다.
+  document.addEventListener("visibilitychange", () => {
+    if (isListening && document.visibilityState === "visible") {
+      keepScreenOn();
+    }
+  });
   deviceDark.addEventListener("change", () => applyTheme(state.theme));
 
   // 다른 탭에서 책갈피나 읽은 장이 바뀌면 따라 바꾼다.
@@ -1004,9 +1065,11 @@ function init() {
   bindEvents();
   render();
 
-  // 글꼴이 늦게 도착하면 줄 수가 달라지므로 자리를 다시 맞춘다.
+  // 글꼴이 늦게 도착하면 줄 수가 달라지므로 자리를 다시 맞춘다. 이미 내려 읽고 있으면 화면을 되돌리지 않는다.
   document.fonts?.addEventListener("loadingdone", () => {
-    scrollToCurrentVerse();
+    if (!hasMoved) {
+      scrollToCurrentVerse();
+    }
     updateMoreLine();
   });
 }

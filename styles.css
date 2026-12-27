@@ -11,6 +11,7 @@
   --quiet: #625b55;
   --key: #ece9e3;
   --line: #cdc7be;
+  --edge: #b3aca2; /* 버튼 테두리 */
   --ribbon: #8e1b22;
   --main: var(--ink);
   --backdrop: rgb(33 30 28 / 0.6);
@@ -21,7 +22,10 @@
 
   --scale: 1;
   --text: calc(clamp(30px, 3.4vw, 46px) * var(--scale));
+  --ui: clamp(1, 1 + (var(--scale) - 1) / 3, 1.25); /* 본문을 키우면 버튼 글자도 조금 따라 커진다 */
   --side: clamp(16px, 4vw, 48px);
+  --text-weight: 600;
+  --listening-weight: 700;
 }
 
 :root[data-theme="dark"] {
@@ -32,10 +36,15 @@
   --quiet: #aaa197;
   --key: #332f2b;
   --line: #4d4741;
+  --edge: #6b645c;
   --ribbon: #e5757a;
   --main: #cfc8bc; /* 넓은 버튼이 눈부시지 않게 글자색보다 조금 어둡다 */
   --backdrop: rgb(0 0 0 / 0.7);
   --focus: #7fabff;
+
+  /* 어두운 바탕의 밝은 글자는 번져서 두꺼워 보이므로 한 단계 가늘게 쓴다 */
+  --text-weight: 500;
+  --listening-weight: 600;
 }
 
 * {
@@ -85,7 +94,7 @@ button {
 .key {
   min-height: 64px;
   padding: 6px 20px;
-  border: 0;
+  border: 1.5px solid var(--edge);
   border-radius: 14px;
   background: var(--key);
   font-size: 24px;
@@ -96,11 +105,18 @@ button {
 .key-main,
 .key[aria-pressed="true"],
 .key[aria-current="true"] {
+  border-color: var(--main);
   background: var(--main);
   color: var(--paper);
 }
 
+/* 밝은 버튼 위의 어두운 글자는 반대로 가늘어 보인다 */
+:root[data-theme="dark"] :is(.key-main, .key[aria-pressed="true"], .key[aria-current="true"]) {
+  font-weight: 700;
+}
+
 .key:disabled {
+  border-color: var(--edge);
   background: var(--key);
   color: var(--ink);
   opacity: 0.45;
@@ -131,23 +147,28 @@ button {
 }
 
 .where {
+  --pad: 20px;
+  position: relative;
   min-width: 0;
-  font-size: clamp(24px, 3vw, 30px);
+  padding-inline: var(--pad) calc(var(--pad) + 0.95em);
+  font-size: calc(clamp(24px, 3vw, 30px) * var(--ui));
   font-weight: 700;
   line-height: 1.25;
   text-align: left;
   word-break: keep-all;
 }
 
+/* 화살표만 다음 줄로 떨어지지 않게 자리를 따로 둔다 */
 .where::after {
   content: "";
-  display: inline-block;
+  position: absolute;
+  top: calc(50% - 0.31em);
+  right: var(--pad);
   width: 0.42em;
   height: 0.42em;
-  margin-left: 0.5em;
   border: solid var(--quiet);
   border-width: 0 3px 3px 0;
-  transform: translateY(-0.2em) rotate(45deg);
+  transform: rotate(45deg);
 }
 
 .where {
@@ -158,10 +179,12 @@ button {
   flex: none;
   width: 112px;
   padding: 0;
+  font-size: calc(24px * var(--ui));
 }
 
 /* 지금 절에 책갈피가 꽂혀 있을 때 */
 .top-key.is-marked {
+  border-color: var(--ribbon);
   background: var(--ribbon);
   color: var(--paper);
 }
@@ -177,7 +200,7 @@ button {
 .controls .key {
   min-height: 60px;
   padding: 0 8px;
-  font-size: 24px;
+  font-size: calc(24px * var(--ui));
 }
 
 /* 본문 */
@@ -191,15 +214,16 @@ button {
 }
 
 .page {
+  container-type: inline-size;
   max-width: calc(var(--text) * 21 + 96px);
   margin: 0 auto;
   /* 장 끝쪽 절에서는 app.js의 fitBottomSpace가 아래 여백을 늘린다 */
   padding: 16px 16px 40px;
   font-family: var(--myeongjo);
   font-size: var(--text);
-  font-weight: 600;
+  font-weight: var(--text-weight);
   line-height: 1.7;
-  letter-spacing: -0.005em;
+  word-spacing: 0.06em;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
@@ -280,7 +304,7 @@ button {
 .chapter-end {
   margin: calc(var(--text) * 0.9) 0 0 calc(var(--text) * 2.1);
   font-family: var(--gothic);
-  font-size: 24px;
+  font-size: calc(24px * var(--ui));
   line-height: 1.5;
 }
 
@@ -292,6 +316,7 @@ button {
 .read-button {
   width: min(100%, 360px);
   min-height: 72px;
+  font-size: inherit;
 }
 
 /* 책갈피를 꽂아 둔 절: 번호 아래에 작은 리본 */
@@ -311,7 +336,47 @@ button {
 }
 
 .is-listening .is-current {
-  font-weight: 700;
+  font-weight: var(--listening-weight);
+}
+
+/* 화면에 비해 글자가 크면(app.js의 fitNumbers) 번호를 절 위로 올려 말씀이 너비를 다 쓰게 한다. 책갈피 띠는 왼쪽 여백에 둔다 */
+.page.is-roomy h1,
+.page.is-roomy .psalm-title,
+.page.is-roomy .chapter-end {
+  margin-left: 0;
+}
+
+.page.is-roomy h1 {
+  font-size: min(1.5em, 13cqi);
+}
+
+.page.is-roomy .verse {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0.3em 0;
+  font-size: min(1em, 14cqi); /* 일곱 글자 단어까지는 끊기지 않는 크기 */
+}
+
+.page.is-roomy .verse.is-current {
+  font-size: min(1.1em, 14cqi);
+}
+
+.page.is-roomy .verse-number {
+  line-height: 1.4;
+  text-align: left;
+}
+
+.page.is-roomy .verse-note {
+  grid-column: 1;
+}
+
+.page.is-roomy .is-current::before {
+  left: -13px;
+}
+
+.page.is-roomy .is-bookmarked .verse-number::after {
+  display: inline-block;
+  margin: 0 0 0 0.4em;
+  vertical-align: -0.1em;
 }
 
 /* 읽을 곳 고르기 */
@@ -402,6 +467,7 @@ button {
 
 .halves .key {
   padding-inline: 8px;
+  font-size: min(24px * var(--ui), 27px);
 }
 
 .progress,
@@ -447,7 +513,7 @@ button {
 
 .hint {
   margin: 0 0 16px;
-  font-size: 21px;
+  font-size: calc(21px * var(--ui));
   line-height: 1.5;
   word-break: keep-all;
 }
@@ -467,7 +533,7 @@ button {
 
 .settings-group h3 {
   margin: 0 0 12px;
-  font-size: 24px;
+  font-size: calc(24px * var(--ui));
   line-height: 1.4;
 }
 
@@ -481,6 +547,7 @@ button {
 .options .key {
   min-height: 72px;
   padding-inline: 8px;
+  font-size: calc(24px * var(--ui));
   word-break: keep-all;
 }
 
@@ -489,7 +556,7 @@ button {
   margin: 16px 0 0;
   font-family: var(--myeongjo);
   font-size: var(--text);
-  font-weight: 600;
+  font-weight: var(--text-weight);
   line-height: 1.6;
   word-break: keep-all;
 }
@@ -512,17 +579,18 @@ button {
   }
 
   .where {
-    padding: 6px 12px;
-    font-size: clamp(19px, 5.6vw, 21px);
+    --pad: 12px;
+    font-size: max(19px, min(21px * var(--ui), 5.6vw));
   }
 
   .top-key {
     width: 72px;
-    font-size: 20px;
+    font-size: min(20px * var(--ui), 24px, 6.4vw);
   }
 
   .options .key {
-    font-size: 21px;
+    padding-inline: 4px;
+    font-size: min(21px * var(--ui), 6.2vw);
   }
 
   .chapter-end {
@@ -536,7 +604,7 @@ button {
 
   .controls .key {
     min-height: 56px;
-    font-size: 22px;
+    font-size: min(22px * var(--ui), 7vw);
   }
 
   .verse.is-current {
@@ -577,5 +645,16 @@ button {
 
   .choices.is-numbers {
     grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (max-width: 340px) {
+  .where {
+    --pad: 8px;
+    font-size: 19px;
+  }
+
+  .top-key {
+    width: 64px;
   }
 }
