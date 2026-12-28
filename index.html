@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#FBFAF7" />
+    <meta name="theme-color" content="#8E1B22" />
     <script>
       // 큰 본문 파일을 받는 동안 다른 색이 번쩍이지 않도록 화면 색부터 정한다.
       const deviceDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -11,7 +11,7 @@
       function applyTheme(theme) {
         const isDark = theme === "dark" || (theme !== "light" && deviceDark.matches);
         document.documentElement.dataset.theme = isDark ? "dark" : "light";
-        document.querySelector('meta[name="theme-color"]').content = isDark ? "#1B1917" : "#FBFAF7";
+        document.querySelector('meta[name="theme-color"]').content = isDark ? "#4A171B" : "#8E1B22";
       }
 
       try {
@@ -31,9 +31,16 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
+    <!-- 본문을 받는 동안 보이는 표지. app.js가 준비되면 걷는다 -->
+    <div class="opening" id="opening" role="status">
+      <strong>성경</strong>
+      <span id="opening-message">펼치는 중입니다</span>
+    </div>
+
     <main class="app">
-      <header class="top">
+      <header class="top cover">
         <button class="key where" id="where-button" type="button" aria-haspopup="dialog"></button>
+        <span class="wordmark" aria-hidden="true">성경</span>
         <button class="key top-key" id="bookmark-button" type="button">책갈피</button>
         <button class="key top-key" id="settings-button" type="button" aria-haspopup="dialog">설정</button>
       </header>
@@ -52,7 +59,7 @@
     <p class="visually-hidden" id="announcer" aria-live="polite"></p>
 
     <dialog class="picker" id="picker" aria-labelledby="picker-title">
-      <header class="picker-top">
+      <header class="picker-top cover">
         <h2 id="picker-title"></h2>
         <button class="key" id="picker-back" type="button">뒤로</button>
         <button class="key" id="picker-close" type="button">닫기</button>
@@ -60,15 +67,18 @@
       <div class="picker-body" id="picker-body"></div>
     </dialog>
 
-    <dialog class="picker" id="settings" aria-labelledby="settings-title">
-      <header class="picker-top">
+    <dialog class="picker is-short" id="settings" aria-labelledby="settings-title">
+      <header class="picker-top cover">
         <h2 id="settings-title">설정</h2>
         <button class="key" id="settings-close" type="button">닫기</button>
       </header>
       <div class="picker-body" id="settings-body"></div>
     </dialog>
 
-    <script src="./bible-data.js"></script>
+    <script
+      src="./bible-data.js"
+      onerror="document.querySelector('#opening-message').textContent = '성경을 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 열어 주세요.'"
+    ></script>
     <script src="./app.js"></script>
   </body>
 </html>

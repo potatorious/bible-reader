@@ -15,6 +15,19 @@ const PAUSE_AFTER_TITLE = 700; // 제목과 말씀 사이의 쉼(ms)
 const PAUSE_BETWEEN_VERSES = 600; // 절과 절 사이의 쉼(ms)
 const READING_TOP = 12; // 지금 절이 놓이는 높이(px). 절이 바뀌어도 눈은 같은 자리를 본다.
 const OLD_TESTAMENT_BOOKS = 39;
+// 성경책 차례의 갈래. 각 갈래가 시작하는 책을 적는다.
+const BOOK_GROUPS = {
+  GEN: "율법서",
+  JOS: "역사서",
+  JOB: "시가서",
+  ISA: "대선지서",
+  HOS: "소선지서",
+  MAT: "복음서",
+  ACT: "역사서",
+  ROM: "바울서신",
+  HEB: "일반서신",
+  REV: "예언서"
+};
 
 const state = {
   version: "kor",
@@ -475,6 +488,7 @@ function render() {
   document.documentElement.style.setProperty("--scale", SCALES[state.scaleIndex]);
   elements.page.classList.toggle("is-listening", isListening);
   elements.listenButton.textContent = isListening ? "멈춤" : "듣기";
+  elements.listenButton.classList.toggle("is-on", isListening);
 
   scrollToCurrentVerse();
   updateMoreLine();
@@ -724,14 +738,15 @@ function bookButton(book) {
 
   const chapters = chapterNumbers(book.id);
   const readCount = chapters.filter((chapter) => isRead(book.id, chapter)).length;
+  const unit = chapterUnit(book.id);
+  const total = `${chapters.length}${unit}`;
+  let progress = total;
   if (readCount > 0) {
-    const progress = readCount === chapters.length
-      ? "✓ 다 읽음"
-      : `${chapters.length}${chapterUnit(book.id)} 중 ${readCount}${chapterUnit(book.id)} 읽음`;
-    const label = createElement("span", "progress", progress);
-    label.lang = "ko";
-    button.append(label);
+    progress = readCount === chapters.length ? "✓ 다 읽음" : `${total} 중 ${readCount}${unit} 읽음`;
   }
+  const label = createElement("span", readCount > 0 ? "progress is-started" : "progress", progress);
+  label.lang = "ko";
+  button.append(label);
   return button;
 }
 
@@ -780,7 +795,7 @@ function changeVersion(version) {
 }
 
 function renderBookStep() {
-  const versions = createElement("div", "halves");
+  const versions = createElement("div", "segments");
   versions.append(
     ...Object.entries(bible.versions).map(([version, { language }]) =>
       toggleButton(language === "ko" ? "한국어 성경" : "영어 성경", version === state.version, () =>
@@ -789,7 +804,7 @@ function renderBookStep() {
     )
   );
 
-  const halves = createElement("div", "halves");
+  const halves = createElement("div", "sections");
   halves.append(
     ...Object.entries({ old: "구약", new: "신약", bookmarks: "책갈피" }).map(([section, label]) =>
       toggleButton(label, picker.section === section, () => showPickerStep("book", { section }))
@@ -811,11 +826,18 @@ function renderBookStep() {
     ? bible.books.slice(OLD_TESTAMENT_BOOKS)
     : bible.books.slice(0, OLD_TESTAMENT_BOOKS);
 
-  const bookList = choices(books.map(bookButton));
-  bookList.lang = bible.versions[state.version].language;
+  const contents = createElement("div", "contents");
+  books.forEach((book) => {
+    if (BOOK_GROUPS[book.id]) {
+      const list = createElement("div", "books");
+      list.lang = bible.versions[state.version].language;
+      contents.append(createElement("h3", "", BOOK_GROUPS[book.id]), list);
+    }
+    contents.lastElementChild.append(bookButton(book));
+  });
 
   const { label, source } = bible.versions[state.version];
-  elements.pickerBody.append(tabs, bookList, createElement("p", "source", `${label} (${source})`));
+  elements.pickerBody.append(tabs, contents, createElement("p", "source", `${label} (${source})`));
 }
 
 function renderChapterStep() {
@@ -892,7 +914,7 @@ function settingsGroup(title, ...content) {
 }
 
 function optionButtons(names, selected, onSelect) {
-  const options = createElement("div", "options");
+  const options = createElement("div", "segments");
   Object.entries(names).forEach(([value, label]) => {
     const button = toggleButton(label, value === selected, () => {
       options.querySelectorAll(".key").forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
@@ -910,7 +932,7 @@ function sampleText() {
 function renderSettings() {
   const sample = createElement("p", "sample", sampleText());
   sample.lang = bible.versions[state.version].language;
-  const sizes = createElement("div", "options");
+  const sizes = createElement("div", "sizes");
   const changeScale = (delta) => {
     state.scaleIndex = Math.min(Math.max(state.scaleIndex + delta, 0), SCALES.length - 1);
     render();
@@ -1064,6 +1086,7 @@ function init() {
   loadRecords();
   bindEvents();
   render();
+  document.querySelector("#opening").classList.add("is-done");
 
   // 글꼴이 늦게 도착하면 줄 수가 달라지므로 자리를 다시 맞춘다. 이미 내려 읽고 있으면 화면을 되돌리지 않는다.
   document.fonts?.addEventListener("loadingdone", () => {
